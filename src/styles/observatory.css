@@ -1,0 +1,700 @@
+/* 观测站：延迟矩阵 / 可用性条带 / 最近可用性事件。仅用普通绘制与现有状态色令牌，
+   不引入 backdrop-filter 或常驻轮询相关的任何视觉负担。 */
+
+.observatory-updated {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.observatory-header .instance-panel-header,
+.observatory-bands-panel .instance-panel-header,
+.observatory-events-panel .instance-panel-header {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.observatory-ranges {
+  flex-wrap: nowrap;
+}
+
+.observatory-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.observatory-stat {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+}
+
+.observatory-stat-label {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.observatory-stat-value {
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.observatory-stat-unit {
+  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.observatory-stat-hint {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.observatory-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 12px 0 10px;
+}
+
+.observatory-search {
+  flex: 1 1 210px;
+  min-width: 170px;
+  max-width: 320px;
+}
+
+.observatory-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.observatory-toolbar-label {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.observatory-select {
+  max-width: 160px;
+  height: 32px;
+  padding: 0 8px;
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
+.observatory-select:focus-visible {
+  border-color: color-mix(in srgb, var(--accent-500) 55%, transparent);
+}
+
+.observatory-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.observatory-checkbox input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.observatory-sort {
+  margin-left: auto;
+}
+
+/* 横向滚动容器兼做纵向滚动区：表头 sticky 在顶部，首列与任务列保持各自宽度。 */
+.observatory-table-wrap {
+  max-height: min(72vh, 680px);
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-sunken);
+  overscroll-behavior: contain;
+}
+
+.observatory-table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.observatory-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.observatory-table thead th.observatory-col-node {
+  z-index: 3;
+  text-align: left;
+}
+
+.observatory-table tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: middle;
+}
+
+.observatory-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.observatory-row:hover td {
+  background: color-mix(in srgb, var(--hover-bg) 45%, transparent);
+}
+
+.observatory-col-node {
+  min-width: 190px;
+  max-width: 300px;
+  text-align: left;
+}
+
+.observatory-col-task {
+  min-width: 96px;
+  max-width: 140px;
+  text-align: center;
+}
+
+.observatory-task-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.observatory-node {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.observatory-node-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+}
+
+.observatory-node-dot.is-online {
+  background: var(--status-online);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-online) 18%, transparent);
+}
+
+.observatory-node-dot.is-offline {
+  background: var(--status-offline);
+}
+
+.observatory-node-dot.is-unknown {
+  background: var(--text-tertiary);
+}
+
+.observatory-node-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.observatory-node-name-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.observatory-node-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.observatory-node-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.observatory-node-meta {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.observatory-node-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.observatory-node-tag.is-offline {
+  color: var(--status-offline);
+  background: color-mix(in srgb, var(--status-offline) 12%, transparent);
+}
+
+.observatory-node-tag.is-error {
+  color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 12%, transparent);
+}
+
+.observatory-cell {
+  text-align: center;
+}
+
+.observatory-cell-value {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.3;
+}
+
+.observatory-cell-main {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.observatory-cell-main.is-down {
+  color: var(--status-offline);
+}
+
+.observatory-cell-sub {
+  color: var(--status-warning);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.observatory-cell-value.is-empty {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.observatory-cell-loading {
+  min-height: 28px;
+  justify-content: center;
+}
+
+.observatory-row.is-offline .observatory-cell {
+  opacity: 0.55;
+}
+
+.observatory-row.is-offline .observatory-cell-main {
+  filter: grayscale(0.4);
+}
+
+.observatory-row.is-offline .observatory-node-name {
+  color: var(--text-secondary);
+}
+
+.observatory-footnote {
+  margin: 10px 2px 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.observatory-skeleton-line {
+  display: inline-block;
+  height: 10px;
+  border-radius: 6px;
+  background: var(--hover-bg);
+  animation: observatory-pulse 1.4s ease-in-out infinite;
+}
+
+.observatory-matrix-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 4px;
+}
+
+.observatory-matrix-skeleton-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+}
+
+.observatory-skeleton-line.is-node {
+  flex: 1 1 140px;
+  max-width: 200px;
+  height: 12px;
+}
+
+.observatory-skeleton-line.is-cell {
+  flex: 0 0 52px;
+}
+
+.observatory-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.observatory-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.observatory-band-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.observatory-band-swatch.is-healthy,
+.observatory-band-cell.is-healthy {
+  background: var(--status-online);
+}
+
+.observatory-band-swatch.is-wobbly,
+.observatory-band-cell.is-wobbly {
+  background: var(--status-warning);
+}
+
+.observatory-band-swatch.is-down,
+.observatory-band-cell.is-down {
+  background: var(--status-offline);
+}
+
+.observatory-band-swatch.is-nodata,
+.observatory-band-cell.is-nodata {
+  background: var(--border-subtle);
+}
+
+.observatory-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.observatory-band-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.observatory-band-label {
+  display: flex;
+  flex: 0 0 170px;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.observatory-band-node-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.observatory-band-strip {
+  flex: 1 1 auto;
+  min-width: 240px;
+  overflow-x: auto;
+}
+
+.observatory-band-grid {
+  display: flex;
+  min-width: 300px;
+  height: 18px;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.observatory-band-cell {
+  flex: 1 0 6px;
+  min-width: 6px;
+  border-radius: 3px;
+  transition: transform 120ms ease;
+}
+
+.observatory-band-cell:hover {
+  transform: scaleY(1.18);
+}
+
+.observatory-band-cell.is-nodata {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.observatory-band-pending {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 18px;
+  align-items: center;
+}
+
+.observatory-band-pending .observatory-skeleton-line {
+  width: 100%;
+  height: 14px;
+  border-radius: 5px;
+}
+
+.observatory-band-empty {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.observatory-events-empty {
+  margin: 12px 2px 2px;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.observatory-events {
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.observatory-event {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 2px;
+  border-top: 1px solid var(--hairline);
+}
+
+.observatory-event:first-child {
+  border-top: none;
+}
+
+.observatory-event-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--status-online);
+}
+
+.observatory-event-dot.is-ongoing {
+  background: var(--status-offline);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-offline) 16%, transparent);
+}
+
+.observatory-event-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.observatory-event-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+}
+
+.observatory-event-node {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.observatory-event-status {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.observatory-event-status.is-ongoing {
+  color: var(--status-offline);
+  background: color-mix(in srgb, var(--status-offline) 12%, transparent);
+}
+
+.observatory-event-status.is-recovered {
+  color: var(--status-online);
+  background: color-mix(in srgb, var(--status-online) 12%, transparent);
+}
+
+.observatory-event-message {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.observatory-event-meta {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.observatory-event-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.observatory-empty-state {
+  display: flex;
+  min-height: 180px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.observatory-empty-title {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.observatory-empty-desc {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.observatory-empty-link {
+  margin-top: 4px;
+  text-decoration: none;
+}
+
+@keyframes observatory-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .observatory-skeleton-line {
+    animation: none;
+    opacity: 0.55;
+  }
+
+  .observatory-band-cell {
+    transition: none;
+  }
+
+  .observatory-band-cell:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .observatory-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .observatory-sort {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .observatory-header .instance-panel-aside {
+    width: 100%;
+  }
+
+  .observatory-ranges {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .observatory-band-row {
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .observatory-band-label {
+    flex: 1 1 100%;
+  }
+
+  .observatory-band-strip {
+    flex-basis: 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .observatory-event {
+    flex-wrap: wrap;
+  }
+
+  .observatory-event-meta {
+    flex-flow: row wrap;
+    flex-basis: 100%;
+    gap: 4px 10px;
+    padding-left: 18px;
+  }
+}

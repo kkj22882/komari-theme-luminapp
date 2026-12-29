@@ -1,0 +1,220 @@
+/*
+ * v1.2.0 卡片表面预设。
+ *
+ * 默认 classic 不挂 <html data-card-surface>，也不命中本文件里的任何预设覆盖块；
+ * 下面 :root 里的令牌全部回落到 v1.1.x 的旧值，所以默认路径逐像素不变。
+ *
+ * 玻璃观感只来自颜色、描边、顶部高光与轻阴影，不使用全卡 backdrop-filter：
+ * surface.css 已记录过其 GPU 合成差异，以及和 content-visibility 的冲突。
+ */
+
+:root {
+  --card-surface: var(--surface-a);
+  --card-surface-hover: color-mix(in srgb, var(--hover-bg-a) 38%, var(--surface-a));
+  --card-border: var(--border);
+  --card-border-hover: var(--border-strong);
+  --card-radius: 14px;
+  --card-shadow: none;
+  --card-sheen: none;
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 5%, var(--surface-a));
+  --card-offline-border: color-mix(in srgb, var(--status-offline) 48%, var(--border));
+  --card-offline-shadow: none;
+  /* 卡中卡微面板。classic 下不会被引用（见文件末尾的作用域选择器）。 */
+  --card-inset-bg: transparent;
+  --card-inset-border: var(--hairline);
+  --card-inset-radius: 10px;
+  --card-inset-shadow: none;
+  /* 离线态降饱和：只作用于非 classic 预设。 */
+  --card-offline-content-filter: none;
+}
+
+/* ---------- 亮色：霜瓷玻璃 / 染色玻璃 / 高对比 ---------- */
+
+:root[data-card-surface="frost"] {
+  --card-surface: color-mix(in srgb, #ffffff 30%, var(--surface-a));
+  --card-surface-hover: color-mix(in srgb, #ffffff 42%, var(--surface-a));
+  --card-border: color-mix(in srgb, #ffffff 52%, var(--border));
+  --card-border-hover: color-mix(in srgb, #18181b 16%, #ffffff);
+  --card-shadow:
+    0 1px 1px rgba(24, 24, 27, 0.03),
+    0 12px 30px -24px rgba(24, 24, 27, 0.34);
+  --card-sheen: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.96) 18%,
+    rgba(255, 255, 255, 0.96) 82%,
+    transparent
+  );
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 5%, var(--card-surface));
+  --card-offline-border: color-mix(in srgb, var(--status-offline) 44%, var(--card-border));
+  --card-offline-shadow: var(--card-shadow);
+  --card-inset-bg: color-mix(in srgb, #ffffff 46%, var(--card-surface));
+  --card-inset-border: color-mix(in srgb, #ffffff 52%, var(--hairline));
+  --card-inset-shadow: 0 1px 0 rgba(255, 255, 255, 0.72) inset;
+  --card-offline-content-filter: saturate(0.82);
+}
+
+:root[data-card-surface="tint"] {
+  --card-surface: color-mix(in srgb, #f3e9da 24%, var(--surface-a));
+  --card-surface-hover: color-mix(in srgb, #f3e9da 34%, var(--surface-a));
+  --card-border: color-mix(in srgb, #c9a87c 30%, var(--border));
+  --card-border-hover: color-mix(in srgb, #a9824f 44%, var(--border));
+  --card-shadow:
+    0 1px 2px rgba(80, 60, 30, 0.04),
+    0 14px 32px -26px rgba(70, 50, 20, 0.32);
+  --card-sheen: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 249, 238, 0.9) 18%,
+    rgba(255, 249, 238, 0.9) 82%,
+    transparent
+  );
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 5%, var(--card-surface));
+  --card-offline-border: color-mix(in srgb, var(--status-offline) 44%, var(--card-border));
+  --card-offline-shadow: var(--card-shadow);
+  --card-inset-bg: color-mix(in srgb, #fff8ec 42%, var(--card-surface));
+  --card-inset-border: color-mix(in srgb, #c9a87c 24%, var(--hairline));
+  --card-inset-shadow: none;
+  --card-offline-content-filter: saturate(0.82);
+}
+
+:root[data-card-surface="contrast"] {
+  /* 实色表面：忽略卡片不透明度，保证文字对比度稳定。 */
+  --card-surface: var(--surface);
+  --card-surface-hover: var(--surface-elev);
+  --card-border: color-mix(in srgb, var(--text-primary) 42%, transparent);
+  --card-border-hover: var(--text-primary);
+  --card-radius: 10px;
+  --card-shadow: none;
+  --card-sheen: none;
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 7%, var(--surface));
+  --card-offline-border: var(--status-offline);
+  --card-offline-shadow: none;
+  --card-inset-bg: var(--surface);
+  --card-inset-border: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  --card-inset-radius: 8px;
+  --card-inset-shadow: none;
+  --card-offline-content-filter: saturate(0.82);
+}
+
+/* ---------- 暗色：深空玻璃 / 午夜蓝 / 高对比 ---------- */
+
+:root[data-appearance="dark"][data-card-surface="frost"] {
+  --card-surface: color-mix(in srgb, #0b1220 20%, var(--surface-a));
+  --card-surface-hover: color-mix(in srgb, #0b1220 12%, var(--surface-a));
+  --card-border: color-mix(in srgb, #ffffff 13%, var(--border));
+  --card-border-hover: color-mix(in srgb, #ffffff 24%, var(--border));
+  --card-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 18px 40px -28px rgba(0, 0, 0, 0.9);
+  --card-sheen: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.16) 18%,
+    rgba(255, 255, 255, 0.16) 82%,
+    transparent
+  );
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 8%, var(--card-surface));
+  --card-offline-border: color-mix(in srgb, var(--status-offline) 52%, var(--card-border));
+  --card-offline-shadow: var(--card-shadow);
+  --card-inset-bg: color-mix(in srgb, #ffffff 4%, transparent);
+  --card-inset-border: color-mix(in srgb, #ffffff 9%, transparent);
+  --card-inset-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --card-offline-content-filter: saturate(0.82);
+}
+
+:root[data-appearance="dark"][data-card-surface="tint"] {
+  --card-surface: color-mix(in srgb, #14243f 28%, var(--surface-a));
+  --card-surface-hover: color-mix(in srgb, #14243f 20%, var(--surface-a));
+  --card-border: color-mix(in srgb, #6f9bff 20%, var(--border));
+  --card-border-hover: color-mix(in srgb, #6f9bff 36%, var(--border));
+  --card-shadow:
+    0 1px 0 rgba(147, 197, 253, 0.05) inset,
+    0 18px 40px -28px rgba(0, 0, 0, 0.88);
+  --card-sheen: linear-gradient(
+    90deg,
+    transparent,
+    rgba(147, 197, 253, 0.18) 18%,
+    rgba(147, 197, 253, 0.18) 82%,
+    transparent
+  );
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 8%, var(--card-surface));
+  --card-offline-border: color-mix(in srgb, var(--status-offline) 50%, var(--card-border));
+  --card-offline-shadow: var(--card-shadow);
+  --card-inset-bg: color-mix(in srgb, #93c5fd 5%, transparent);
+  --card-inset-border: color-mix(in srgb, #93c5fd 12%, transparent);
+  --card-inset-shadow: none;
+  --card-offline-content-filter: saturate(0.82);
+}
+
+:root[data-appearance="dark"][data-card-surface="contrast"] {
+  --card-surface: var(--surface);
+  --card-surface-hover: var(--surface-elev);
+  --card-border: color-mix(in srgb, var(--text-primary) 42%, transparent);
+  --card-border-hover: var(--text-primary);
+  --card-radius: 10px;
+  --card-shadow: none;
+  --card-sheen: none;
+  --card-offline-surface: color-mix(in srgb, var(--status-offline) 8%, var(--surface));
+  --card-offline-border: var(--status-offline);
+  --card-offline-shadow: none;
+  --card-inset-bg: var(--surface-sunken);
+  --card-inset-border: color-mix(in srgb, var(--text-primary) 30%, transparent);
+  --card-inset-radius: 8px;
+  --card-inset-shadow: none;
+  --card-offline-content-filter: saturate(0.82);
+}
+
+/* ---------- 仅非经典预设命中的结构增强 ---------- */
+
+/* 顶部一道极细高光，模拟玻璃受光边；contrast 的 --card-sheen 为 none，不绘制。 */
+:root[data-card-surface] .server-card::before,
+:root[data-card-surface] .compact-node-card::before,
+:root[data-card-surface] .mini-node-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: var(--card-sheen);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 大卡：第二块起的指标区变成浅内嵌微面板。第一个区块保持贴头，避免卡片变"套娃"。 */
+:root[data-card-surface] .server-card-stack > .card-metric-section + .card-metric-section {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-inset-border);
+  border-radius: var(--card-inset-radius);
+  background: var(--card-inset-bg);
+  box-shadow: var(--card-inset-shadow);
+}
+
+/* 小卡：指标网格（vitals）与底部健康/多线路区各成为一块贴边微面板。 */
+:root[data-card-surface] .compact-node-vitals,
+:root[data-card-surface] .compact-node-bottom {
+  padding: 10px;
+  border: 1px solid var(--card-inset-border);
+  border-radius: var(--card-inset-radius);
+  background: var(--card-inset-bg);
+  box-shadow: var(--card-inset-shadow);
+}
+
+/* 离线态轻度降饱和：content 变灰、红描边与离线标题仍保持原有语义。 */
+:root[data-card-surface] .server-card.is-offline .server-card-content,
+:root[data-card-surface] .compact-node-card.is-offline > *,
+:root[data-card-surface] .mini-node-card.is-offline > * {
+  filter: var(--card-offline-content-filter, none);
+}
+
+/* 卡片底色 / 阴影换材质时用轻过渡；减弱动效时直接关闭。 */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-card-surface] .server-card,
+  :root[data-card-surface] .compact-node-card,
+  :root[data-card-surface] .mini-node-card {
+    transition:
+      border-color 160ms ease,
+      background 160ms ease,
+      box-shadow 160ms ease;
+  }
+}

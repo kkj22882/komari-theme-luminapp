@@ -1,0 +1,18 @@
+{
+  "name": "Komari-Theme-LuminaPP",
+  "short": "LuminaPP",
+  "description": "Komari-Theme-LuminaPP",
+  "version": "1.2.1",
+  "author": "shark&shanyang",
+  "url": "https://github.com/kaomu/komari-theme-luminapp",
+  "preview": "preview.png",
+  "configuration": {
+    "type": "redirect",
+    "icon": "/themes/LuminaPP/dist/favicon.svg",
+    "name": {
+      "zh-CN": "主题设置",
+      "en": "Theme settings"
+    },
+    "data": "settings"
+  }
+}
