@@ -12,6 +12,10 @@ import { pickTransitRoute } from "@/utils/transitRoute";
 import { mergeRouteProbeCityResults } from "@/utils/routeProbeResults";
 import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
 import {
+  isServerExecUnsupported,
+  pruneExpiredExecAvailability,
+} from "@/services/komariExec";
+import {
   normalizeThemeSettings,
   ROUTE_PROBE_CITIES,
   type RouteProbeCitySetting,
@@ -134,6 +138,7 @@ export function useAutoRouteProbe() {
     const execute = async () => {
       if (cancelled) return;
       if (document.visibilityState === "hidden") return;
+      pruneExpiredExecAvailability();
 
       const now = Date.now();
       if (now - settings.routeProbeLastRunAt < routeCooldownMinutes * 60 * 1000) return;
@@ -161,12 +166,12 @@ export function useAutoRouteProbe() {
           city: RouteProbeCitySetting;
           updated: Record<string, string>;
         }> = [];
-        // 服务端不支持远程执行接口时原生回程直接跳过（按节点禁用的已在 batches 里过滤）；
-        // 仍会写入 routeProbeLastRunAt，等状态过期或管理员清除后再自动重试。
-        const nativeBlocked = !pluginAvailable && execAvailability.serverUnsupported !== null;
+        // 按节点禁用的已在 batches 里过滤；服务端不支持远程执行接口时原生回程直接跳过
+        // （每批都重新读一次，第一批 404 后后续城市不再空发）。仍会写入 routeProbeLastRunAt，
+        // 等状态过期或管理员清除后再自动重试。
         for (const batch of batches) {
           if (controller.signal.aborted) break;
-          if (!pluginAvailable && nativeBlocked) break;
+          if (!pluginAvailable && isServerExecUnsupported()) break;
           try {
             const probed = pluginAvailable
               ? await runRouteProbeBatch(batch.uuids, batch.city, controller.signal)

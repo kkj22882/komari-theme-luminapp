@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetKomariExecBlockForTests,
+  applyExecDisabledOutcomes,
   clearExecDisabledClients,
   getKomariExecAvailability,
+  isClientExecDisabled,
   isExecDisabledResult,
+  isExecOfflineResult,
   KomariExecBlockedError,
   runKomariExecTask,
 } from "@/services/komariExec";
@@ -13,6 +16,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -197,6 +201,50 @@ describe("runKomariExecTask", () => {
     });
     expect(report.results.size).toBe(0);
     expect(report.disabledClients).toEqual([]);
+    expect(getKomariExecAvailability().disabledClients).toEqual({});
+  });
+
+  it("keeps an existing disabled mark when a node replies Client offline!", async () => {
+    expect(isExecOfflineResult({ result: "Client offline!", exitCode: -1 })).toBe(true);
+    applyExecDisabledOutcomes(["node-a"], []);
+    expect(isClientExecDisabled("node-a")).toBe(true);
+
+    const offlineFetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { data: { task_id: "task-off" } }))
+      .mockResolvedValue(
+        jsonResponse(200, {
+          data: {
+            results: [
+              {
+                client: "node-a",
+                result: "Client offline!",
+                finished_at: "2026-12-29T00:00:00Z",
+                exit_code: -1,
+              },
+            ],
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", offlineFetch);
+
+    const report = await runKomariExecTask(["node-a"], "echo ok", {
+      pollIntervalMs: 1,
+      pollTimeoutMs: 1_000,
+    });
+    expect(report.disabledClients).toEqual([]);
+    // 离线不能证明“没禁用”，原标记必须保留。
+    expect(isClientExecDisabled("node-a")).toBe(true);
+  });
+
+  it("expires disabled marks after the 6h TTL without a page reload", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-29T00:00:00Z"));
+    applyExecDisabledOutcomes(["node-a"], []);
+    expect(isClientExecDisabled("node-a")).toBe(true);
+
+    vi.advanceTimersByTime(6 * 60 * 60 * 1000 + 100);
+    expect(isClientExecDisabled("node-a")).toBe(false);
     expect(getKomariExecAvailability().disabledClients).toEqual({});
   });
 });

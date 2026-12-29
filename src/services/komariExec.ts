@@ -129,6 +129,69 @@ function loadAvailability(): KomariExecAvailability {
   return availabilityCache;
 }
 
+/** 去掉已超过 TTL 的条目；返回新状态与是否发生变化。 */
+function pruneAvailability(state: KomariExecAvailability, now = Date.now()): {
+  state: KomariExecAvailability;
+  changed: boolean;
+} {
+  let changed = false;
+  let serverUnsupported = state.serverUnsupported;
+  if (serverUnsupported && now - serverUnsupported.at > EXEC_AVAILABILITY_TTL_MS) {
+    serverUnsupported = null;
+    changed = true;
+  }
+  const disabledClients: Record<string, ExecDisabledNode> = {};
+  for (const [uuid, entry] of Object.entries(state.disabledClients)) {
+    if (now - entry.at > EXEC_AVAILABILITY_TTL_MS) {
+      changed = true;
+      continue;
+    }
+    disabledClients[uuid] = entry;
+  }
+  return changed
+    ? { state: { serverUnsupported, disabledClients }, changed }
+    : { state, changed };
+}
+
+let availabilityPruneTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelAvailabilityPruneTimer(): void {
+  if (availabilityPruneTimer === null) return;
+  clearTimeout(availabilityPruneTimer);
+  availabilityPruneTimer = null;
+}
+
+/** 在最近一条记录的 TTL 到期时自动清理内存/本地状态并通知订阅者（含 UI 提示条）。 */
+function scheduleAvailabilityPruneTimer(state: KomariExecAvailability): void {
+  cancelAvailabilityPruneTimer();
+  if (typeof setTimeout !== "function") return;
+  const expiries: number[] = [];
+  if (state.serverUnsupported) expiries.push(state.serverUnsupported.at);
+  for (const entry of Object.values(state.disabledClients)) expiries.push(entry.at);
+  if (expiries.length === 0) return;
+  const earliestExpiry = Math.min(...expiries) + EXEC_AVAILABILITY_TTL_MS;
+  const delay = Math.max(0, earliestExpiry - Date.now()) + 50;
+  availabilityPruneTimer = setTimeout(() => {
+    availabilityPruneTimer = null;
+    pruneExpiredExecAvailability();
+    scheduleAvailabilityPruneTimer(loadAvailability());
+  }, delay);
+  // Node 环境（测试/SSR）下不要阻止进程退出。
+  const handle = availabilityPruneTimer as unknown as { unref?: () => void };
+  handle.unref?.();
+}
+
+/** 清理已过期的不可用记录（TTL 6h）；在探测入口与到期定时器中调用。 */
+export function pruneExpiredExecAvailability(): void {
+  const current = loadAvailability();
+  const { state, changed } = pruneAvailability(current);
+  if (!changed) return;
+  commitAvailability(state);
+  if (state.serverUnsupported === null && Object.keys(state.disabledClients).length === 0) {
+    cancelAvailabilityPruneTimer();
+  }
+}
+
 function commitAvailability(next: KomariExecAvailability): void {
   const prev = loadAvailability();
   const changed =
@@ -143,12 +206,20 @@ function commitAvailability(next: KomariExecAvailability): void {
   if (!changed) return;
   availabilityCache = next;
   persistAvailability(next);
+  scheduleAvailabilityPruneTimer(next);
   notifyAvailabilityChange();
 }
 
-/** 供 useSyncExternalStore 使用的不可变快照。 */
+/**
+ * 供 useSyncExternalStore 使用的不可变快照。
+ * 这里只做内存内的静默过期裁剪（不写存储、不通知），真正的持久化清理由
+ * `pruneExpiredExecAvailability()` 或到期定时器完成。
+ */
 export function getKomariExecAvailability(): KomariExecAvailability {
-  return loadAvailability();
+  const current = loadAvailability();
+  const { state, changed } = pruneAvailability(current);
+  if (changed) availabilityCache = state;
+  return state;
 }
 
 /** 订阅远程执行可用性变化。 */
@@ -161,12 +232,12 @@ export function subscribeKomariExecAvailability(listener: () => void): () => voi
 
 /** 该节点是否已确认禁用远程执行（自动探测应将其排除）。 */
 export function isClientExecDisabled(uuid: string): boolean {
-  return Boolean(loadAvailability().disabledClients[uuid]);
+  return Boolean(getKomariExecAvailability().disabledClients[uuid]);
 }
 
 /** 服务端是否不支持远程执行接口（整站级，通常无需再尝试原生探测）。 */
 export function isServerExecUnsupported(): boolean {
-  return loadAvailability().serverUnsupported !== null;
+  return getKomariExecAvailability().serverUnsupported !== null;
 }
 
 /**
@@ -178,9 +249,14 @@ export function isExecDisabledResult(row: Pick<KomariExecResultRow, "result" | "
   return row.exitCode === -1 && /^remote control is disabled\.?$/i.test(text);
 }
 
+/** 节点离线时服务端写回的结果（exitCode 同样为 -1，不能据此清除或设置禁用标记）。 */
+export function isExecOfflineResult(row: Pick<KomariExecResultRow, "result" | "exitCode">): boolean {
+  return row.exitCode === -1 && /^client offline!?$/i.test(row.result.trim());
+}
+
 /** 标记服务端不支持 /api/admin/task/exec（404/405）。 */
 export function markServerExecUnsupported(reason: string): void {
-  const prev = loadAvailability();
+  const prev = getKomariExecAvailability();
   commitAvailability({
     ...prev,
     serverUnsupported: { reason: toText(reason) || "服务端未开放远程执行接口", at: Date.now() },
@@ -189,7 +265,7 @@ export function markServerExecUnsupported(reason: string): void {
 
 /** 服务端已能正常下发任务时清除“不支持”标记。 */
 export function clearServerExecUnsupported(): void {
-  const prev = loadAvailability();
+  const prev = getKomariExecAvailability();
   if (!prev.serverUnsupported) return;
   commitAvailability({ ...prev, serverUnsupported: null });
 }
@@ -202,7 +278,7 @@ export function applyExecDisabledOutcomes(
   disabledClients: readonly string[],
   healthyClients: readonly string[],
 ): void {
-  const prev = loadAvailability();
+  const prev = getKomariExecAvailability();
   const nextDisabled: Record<string, ExecDisabledNode> = { ...prev.disabledClients };
   let changed = false;
   const now = Date.now();
@@ -224,13 +300,14 @@ export function applyExecDisabledOutcomes(
 
 /** 手动清除所有“节点禁用远程执行”标记（保留服务端不支持标记）。 */
 export function clearExecDisabledClients(): void {
-  const prev = loadAvailability();
+  const prev = getKomariExecAvailability();
   if (Object.keys(prev.disabledClients).length === 0) return;
   commitAvailability({ ...prev, disabledClients: {} });
 }
 
 /** 仅测试使用：重置内存缓存与订阅者。 */
 export function __resetKomariExecBlockForTests(): void {
+  cancelAvailabilityPruneTimer();
   availabilityCache = undefined;
   availabilityListeners.clear();
 }
@@ -362,6 +439,7 @@ export async function runKomariExecTask(
   if (uniqueClients.length === 0) {
     throw new Error("没有可检测的节点");
   }
+  pruneExpiredExecAvailability();
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -532,6 +610,8 @@ export async function runKomariExecTask(
   const healthyClients: string[] = [];
   for (const [client, row] of finishedMap) {
     if (isExecDisabledResult(row)) disabledClients.push(client);
+    // 离线行不能证明“没禁用”，也不是“禁用”：保持该节点原有标记不变。
+    else if (isExecOfflineResult(row)) continue;
     else healthyClients.push(client);
   }
   if (disabledClients.length > 0 || healthyClients.length > 0) {
