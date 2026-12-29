@@ -11,6 +11,7 @@ import {
 } from "@/utils/outboundRoute";
 import { isPublicIpv4 } from "@/utils/publicIpv4";
 import { saveLatestThemeSettingsPatch } from "@/services/themeSettingsWriter";
+import { getKomariExecBlock } from "@/services/komariExec";
 
 /**
  * 可自动运行的探测：回程 / 去程 / 流媒体解锁 / IP 纯净度中的后三类。
@@ -597,6 +598,18 @@ export async function runProbeKind(
   ctx: ProbeRunContext,
 ): Promise<ProbeRunOutcome> {
   const now = Date.now();
+  // 远程执行已被判定不可用（节点 --disable-web-ssh / 服务端不支持）时，自动探测直接跳过，
+  // 避免每轮都等满轮询超时；手动触发仍放行，成功一次就会清除不可用标记。
+  if (ctx.mode === "auto") {
+    const block = getKomariExecBlock();
+    if (block) {
+      return {
+        ok: true,
+        updatedCount: 0,
+        skippedReason: `远程执行不可用（${block.reason}），已跳过自动探测`,
+      };
+    }
+  }
   try {
     if (kind === "unlock") return await runUnlock(ctx, now);
     if (kind === "ipPurity") return await runIpPurity(ctx, now);

@@ -212,4 +212,26 @@ describe("probe automation scheduling", () => {
     expect(noSources).toMatchObject({ ok: true, updatedCount: 0 });
     expect(noSources.skippedReason).toContain("去程探测源");
   });
+
+  it("skips auto probes once remote exec is marked unavailable", async () => {
+    const exec = await import("@/services/komariExec");
+    exec.markKomariExecBlocked("节点在 55 秒内未返回远程执行结果");
+    const automation = await import("@/services/probeAutomation");
+    const settings = normalizeThemeSettings({ probeAutoEnabled: { unlock: true } });
+
+    for (const kind of ["unlock", "ipPurity", "outbound"] as const) {
+      const outcome = await automation.runProbeKind(kind, {
+        settings,
+        nodes: makeNodes(),
+        metrics: makeMetrics(),
+        queryClient: {} as never,
+        mode: "auto",
+      });
+      expect(outcome).toMatchObject({ ok: true, updatedCount: 0 });
+      expect(outcome.skippedReason).toContain("远程执行不可用");
+      expect(outcome.skippedReason).toContain("已跳过自动探测");
+    }
+    // 跳过不等于恢复：不可用标记保留，直到手动重测成功或 6 小时过期。
+    expect(exec.getKomariExecBlock()).not.toBeNull();
+  });
 });

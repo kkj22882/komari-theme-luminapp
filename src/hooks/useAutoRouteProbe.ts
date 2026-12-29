@@ -10,6 +10,7 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { getCountryCodeFromRegion } from "@/utils/geo";
 import { pickTransitRoute } from "@/utils/transitRoute";
 import { mergeRouteProbeCityResults } from "@/utils/routeProbeResults";
+import { getKomariExecBlock } from "@/services/komariExec";
 import {
   normalizeThemeSettings,
   ROUTE_PROBE_CITIES,
@@ -157,8 +158,12 @@ export function useAutoRouteProbe() {
           city: RouteProbeCitySetting;
           updated: Record<string, string>;
         }> = [];
+        // 没装 Transit Route Probe 插件、且远程执行已被判定不可用时，不再等满轮询超时；
+        // 仍会写入 routeProbeLastRunAt，等不可用状态过期或管理员清除后再自动重试。
+        const nativeBlocked = !pluginAvailable && getKomariExecBlock() !== null;
         for (const batch of batches) {
           if (controller.signal.aborted) break;
+          if (!pluginAvailable && nativeBlocked) break;
           try {
             const probed = pluginAvailable
               ? await runRouteProbeBatch(batch.uuids, batch.city, controller.signal)

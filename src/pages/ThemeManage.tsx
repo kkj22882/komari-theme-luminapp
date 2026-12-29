@@ -43,6 +43,7 @@ import { IpPurityPanel } from "@/components/theme/IpPurityPanel";
 import { ThemeScrollRail } from "@/components/theme/ThemeScrollRail";
 import { AlertEventCenter } from "@/components/shell/AlertEventCenter";
 import { ProbeOperationsPanel } from "@/components/theme/ProbeOperationsPanel";
+import { ExecBlockedNotice } from "@/components/theme/ExecBlockedNotice";
 import { AlertAutomationSettings } from "@/components/theme/AlertAutomationSettings";
 import { ThemeBackupPanel } from "@/components/theme/ThemeBackupPanel";
 import { Spinner } from "@/components/ui/Spinner";
@@ -2870,6 +2871,8 @@ export function ThemeManage() {
       <div id="alert-center" className="scroll-mt-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface-a)] p-4">
         <AlertEventCenter />
       </div>
+
+      <ExecBlockedNotice />
 
       <ProbeOperationsPanel nodeUuids={allNodeUuids} />
 

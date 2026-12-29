@@ -21,6 +21,119 @@ export class KomariExecTwoFactorError extends Error {
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* 远程执行不可用状态（节点 agent --disable-web-ssh / 服务端不支持 exec）        */
+/* -------------------------------------------------------------------------- */
+
+const EXEC_BLOCK_STORAGE_KEY = "luminapp:exec-blocked:v1";
+/** 不可用状态 6 小时后自动过期，避免节点恢复后永久停在“不可用”。 */
+const EXEC_BLOCK_TTL_MS = 6 * 60 * 60 * 1000;
+
+export interface KomariExecBlockState {
+  reason: string;
+  at: number;
+}
+
+/** 远程执行被服务端拒绝/不支持时抛出，便于调用方与 2FA、登录失效区分。 */
+export class KomariExecBlockedError extends Error {
+  constructor(message = "节点未启用远程执行（或服务端不支持远程执行接口）") {
+    super(message);
+    this.name = "KomariExecBlockedError";
+  }
+}
+
+let execBlockCache: KomariExecBlockState | null | undefined;
+const execBlockListeners = new Set<() => void>();
+
+function getLocalStorageSafe(): Storage | null {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readPersistedExecBlock(): KomariExecBlockState | null {
+  const storage = getLocalStorageSafe();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(EXEC_BLOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    const reason = toText(parsed.reason);
+    const at = typeof parsed.at === "number" && Number.isFinite(parsed.at) ? parsed.at : 0;
+    if (!reason || at <= 0) return null;
+    if (Date.now() - at > EXEC_BLOCK_TTL_MS) {
+      storage.removeItem(EXEC_BLOCK_STORAGE_KEY);
+      return null;
+    }
+    return { reason, at };
+  } catch {
+    return null;
+  }
+}
+
+function notifyExecBlockChange(): void {
+  for (const listener of execBlockListeners) listener();
+}
+
+/** 当前是否被标记为“远程执行不可用”；过期状态会被自动清除（不触发订阅通知）。 */
+export function getKomariExecBlock(): KomariExecBlockState | null {
+  if (execBlockCache === undefined) {
+    execBlockCache = readPersistedExecBlock();
+  } else if (execBlockCache && Date.now() - execBlockCache.at > EXEC_BLOCK_TTL_MS) {
+    execBlockCache = null;
+    try {
+      getLocalStorageSafe()?.removeItem(EXEC_BLOCK_STORAGE_KEY);
+    } catch {
+      // 忽略存储不可用
+    }
+  }
+  return execBlockCache ?? null;
+}
+
+/** 订阅不可用状态变化（供 useSyncExternalStore 使用）。 */
+export function subscribeKomariExecBlock(listener: () => void): () => void {
+  execBlockListeners.add(listener);
+  return () => {
+    execBlockListeners.delete(listener);
+  };
+}
+
+/** 标记远程执行不可用，并在本地持久化原因；下一次成功返回结果或 6 小时后自动清除。 */
+export function markKomariExecBlocked(reason: string): void {
+  const next: KomariExecBlockState = {
+    reason: toText(reason) || "节点未响应远程执行",
+    at: Date.now(),
+  };
+  execBlockCache = next;
+  try {
+    getLocalStorageSafe()?.setItem(EXEC_BLOCK_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // 存储写满或被禁用时仅保存在内存中
+  }
+  notifyExecBlockChange();
+}
+
+/** 清除不可用状态（管理员手动重试或探测成功时调用）。 */
+export function clearKomariExecBlock(): void {
+  execBlockCache = null;
+  try {
+    getLocalStorageSafe()?.removeItem(EXEC_BLOCK_STORAGE_KEY);
+  } catch {
+    // 忽略
+  }
+  notifyExecBlockChange();
+}
+
+/** 仅测试使用：重置内存缓存与订阅者。 */
+export function __resetKomariExecBlockForTests(): void {
+  execBlockCache = undefined;
+  execBlockListeners.clear();
+}
+
 export interface KomariExecResultRow {
   client: string;
   result: string;
@@ -198,8 +311,10 @@ export async function runKomariExecTask(
     if (execStatus === 401) {
       throw new Error("未登录管理员或登录已过期，请重新登录后再检测");
     }
-    if (execStatus === 404) {
-      throw new Error("当前 Komari 服务端不支持 /api/admin/task/exec 远程执行接口");
+    if (execStatus === 404 || execStatus === 405) {
+      const message = "当前 Komari 服务端不支持 /api/admin/task/exec 远程执行接口";
+      markKomariExecBlocked(message);
+      throw new KomariExecBlockedError(message);
     }
     throw new Error(
       execMessage || `Komari 远程检测任务提交失败（HTTP ${execStatus}）`,
@@ -304,6 +419,17 @@ export async function runKomariExecTask(
     }
     options?.onProgress?.(finishedMap.size, uniqueClients.length);
     if (finishedMap.size >= uniqueClients.length) break;
+  }
+
+  // 全部目标在超时前都没返回：在线节点却毫无响应，通常是 agent 禁用了远程执行
+  // （--disable-web-ssh）或节点版本不支持 agent.exec。标记为不可用，让自动探测停止重试；
+  // 只要任一节点成功返回就清除标记（手动重测成功即可恢复正常）。
+  if (finishedMap.size === 0) {
+    markKomariExecBlocked(
+      `节点在 ${Math.round(pollTimeoutMs / 1000)} 秒内未返回远程执行结果，可能已禁用远程执行（--disable-web-ssh）`,
+    );
+  } else {
+    clearKomariExecBlock();
   }
 
   return { taskId, results: finishedMap };
