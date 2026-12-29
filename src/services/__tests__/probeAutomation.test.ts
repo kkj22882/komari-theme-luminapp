@@ -213,25 +213,48 @@ describe("probe automation scheduling", () => {
     expect(noSources.skippedReason).toContain("去程探测源");
   });
 
-  it("skips auto probes once remote exec is marked unavailable", async () => {
+  it("excludes nodes confirmed to disable remote exec from auto probe targets", async () => {
     const exec = await import("@/services/komariExec");
-    exec.markKomariExecBlocked("节点在 55 秒内未返回远程执行结果");
+    exec.applyExecDisabledOutcomes(["s"], []);
+    const automation = await import("@/services/probeAutomation");
+    const now = 1_764_050_000_000;
+    const nodes = makeNodes();
+    const metrics = makeMetrics();
+    const settings = normalizeThemeSettings({ probeAutoEnabled: { unlock: true } });
+
+    // 禁用节点不计入“待测”，避免每轮重复下发必败任务。
+    expect(automation.getProbePendingSummary("unlock", settings, nodes, metrics, now)).toEqual({
+      total: 1,
+      pending: 1,
+    });
+
+    // 全部在线节点都被禁用时整轮跳过。
+    exec.applyExecDisabledOutcomes(["t"], []);
+    const allDisabled = await automation.runProbeKind("unlock", {
+      settings,
+      nodes,
+      metrics,
+      queryClient: {} as never,
+      mode: "auto",
+    });
+    expect(allDisabled).toMatchObject({ ok: true, updatedCount: 0 });
+    expect(allDisabled.skippedReason).toContain("已禁用远程执行");
+  });
+
+  it("skips auto probes entirely when the server does not support remote exec", async () => {
+    const exec = await import("@/services/komariExec");
+    exec.markServerExecUnsupported("当前 Komari 服务端不支持 /api/admin/task/exec 远程执行接口");
     const automation = await import("@/services/probeAutomation");
     const settings = normalizeThemeSettings({ probeAutoEnabled: { unlock: true } });
 
-    for (const kind of ["unlock", "ipPurity", "outbound"] as const) {
-      const outcome = await automation.runProbeKind(kind, {
-        settings,
-        nodes: makeNodes(),
-        metrics: makeMetrics(),
-        queryClient: {} as never,
-        mode: "auto",
-      });
-      expect(outcome).toMatchObject({ ok: true, updatedCount: 0 });
-      expect(outcome.skippedReason).toContain("远程执行不可用");
-      expect(outcome.skippedReason).toContain("已跳过自动探测");
-    }
-    // 跳过不等于恢复：不可用标记保留，直到手动重测成功或 6 小时过期。
-    expect(exec.getKomariExecBlock()).not.toBeNull();
+    const outcome = await automation.runProbeKind("unlock", {
+      settings,
+      nodes: makeNodes(),
+      metrics: makeMetrics(),
+      queryClient: {} as never,
+      mode: "auto",
+    });
+    expect(outcome).toMatchObject({ ok: true, updatedCount: 0 });
+    expect(outcome.skippedReason).toContain("服务端不支持 /api/admin/task/exec");
   });
 });

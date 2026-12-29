@@ -11,7 +11,7 @@ import {
 } from "@/utils/outboundRoute";
 import { isPublicIpv4 } from "@/utils/publicIpv4";
 import { saveLatestThemeSettingsPatch } from "@/services/themeSettingsWriter";
-import { getKomariExecBlock } from "@/services/komariExec";
+import { isClientExecDisabled, isServerExecUnsupported } from "@/services/komariExec";
 
 /**
  * 可自动运行的探测：回程 / 去程 / 流媒体解锁 / IP 纯净度中的后三类。
@@ -165,6 +165,22 @@ function isOnline(
   return metrics[uuid]?.online === true;
 }
 
+/** 在线且未被标记为“已禁用远程执行”的节点才参与原生探测。 */
+function isProbeEligible(
+  metrics: Readonly<Record<string, NodeMetrics>>,
+  uuid: string,
+): boolean {
+  return isOnline(metrics, uuid) && !isClientExecDisabled(uuid);
+}
+
+function noOnlineSkipReason(
+  nodes: readonly NodeInfo[],
+  metrics: Readonly<Record<string, NodeMetrics>>,
+): string {
+  const onlineCount = nodes.filter((node) => isOnline(metrics, node.uuid)).length;
+  return onlineCount > 0 ? "在线节点均已禁用远程执行，已跳过" : "当前没有在线节点";
+}
+
 function probeIntervalMs(settings: ResolvedThemeSettings, kind: ProbeRunKind): number {
   const hours = settings.probeAutoIntervalHours[kind];
   return (Number.isFinite(hours) && hours > 0 ? hours : 24) * HOUR_MS;
@@ -296,7 +312,7 @@ export function getProbePendingSummary(
   metrics: Readonly<Record<string, NodeMetrics>>,
   now = Date.now(),
 ): ProbePendingSummary {
-  const onlineNodes = nodes.filter((node) => isOnline(metrics, node.uuid));
+  const onlineNodes = nodes.filter((node) => isProbeEligible(metrics, node.uuid));
   if (kind === "unlock") {
     return {
       total: onlineNodes.length,
@@ -362,9 +378,9 @@ function firstOutcomeError(
 
 async function runUnlock(ctx: ProbeRunContext, now: number): Promise<ProbeRunOutcome> {
   const { settings, nodes, metrics } = ctx;
-  const onlineNodes = nodes.filter((node) => isOnline(metrics, node.uuid));
+  const onlineNodes = nodes.filter((node) => isProbeEligible(metrics, node.uuid));
   if (onlineNodes.length === 0) {
-    return { ok: true, updatedCount: 0, skippedReason: "当前没有在线节点" };
+    return { ok: true, updatedCount: 0, skippedReason: noOnlineSkipReason(nodes, metrics) };
   }
   const missingOnly = ctx.mode === "auto" && settings.probeAutoMissingOnly.unlock;
   let targets: string[];
@@ -409,9 +425,9 @@ async function runUnlock(ctx: ProbeRunContext, now: number): Promise<ProbeRunOut
 
 async function runIpPurity(ctx: ProbeRunContext, now: number): Promise<ProbeRunOutcome> {
   const { settings, nodes, metrics } = ctx;
-  const onlineNodes = nodes.filter((node) => isOnline(metrics, node.uuid));
+  const onlineNodes = nodes.filter((node) => isProbeEligible(metrics, node.uuid));
   if (onlineNodes.length === 0) {
-    return { ok: true, updatedCount: 0, skippedReason: "当前没有在线节点" };
+    return { ok: true, updatedCount: 0, skippedReason: noOnlineSkipReason(nodes, metrics) };
   }
   const missingOnly = ctx.mode === "auto" && settings.probeAutoMissingOnly.ipPurity;
   let targets: string[];
@@ -460,12 +476,19 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
   if (sources.length === 0) {
     return { ok: true, updatedCount: 0, skippedReason: "尚未配置去程探测源" };
   }
-  const onlineUuids = new Set(nodes.filter((node) => isOnline(metrics, node.uuid)).map((node) => node.uuid));
+  const onlineUuids = new Set(nodes.filter((node) => isProbeEligible(metrics, node.uuid)).map((node) => node.uuid));
   const targetsAll = nodes
     .filter((node) => onlineUuids.has(node.uuid) && isPublicIpv4(node.ipv4))
     .map((node) => ({ uuid: node.uuid, ip: node.ipv4 }));
   if (targetsAll.length === 0) {
-    return { ok: true, updatedCount: 0, skippedReason: "没有在线且具备公网 IPv4 的探测目标" };
+    const anyOnline = nodes.some((node) => isOnline(metrics, node.uuid));
+    return {
+      ok: true,
+      updatedCount: 0,
+      skippedReason: anyOnline && onlineUuids.size === 0
+        ? "在线节点均已禁用远程执行，已跳过"
+        : "没有在线且具备公网 IPv4 的探测目标",
+    };
   }
   const onlineSources = sources.filter((source) => onlineUuids.has(source.uuid));
   if (onlineSources.length === 0) {
@@ -598,17 +621,13 @@ export async function runProbeKind(
   ctx: ProbeRunContext,
 ): Promise<ProbeRunOutcome> {
   const now = Date.now();
-  // 远程执行已被判定不可用（节点 --disable-web-ssh / 服务端不支持）时，自动探测直接跳过，
-  // 避免每轮都等满轮询超时；手动触发仍放行，成功一次就会清除不可用标记。
-  if (ctx.mode === "auto") {
-    const block = getKomariExecBlock();
-    if (block) {
-      return {
-        ok: true,
-        updatedCount: 0,
-        skippedReason: `远程执行不可用（${block.reason}），已跳过自动探测`,
-      };
-    }
+  // 服务端不支持远程执行接口时自动探测直接跳过；单个节点禁用远程执行则靠上面的目标过滤处理。
+  if (ctx.mode === "auto" && isServerExecUnsupported()) {
+    return {
+      ok: true,
+      updatedCount: 0,
+      skippedReason: "服务端不支持 /api/admin/task/exec，已跳过自动探测",
+    };
   }
   try {
     if (kind === "unlock") return await runUnlock(ctx, now);

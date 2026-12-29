@@ -8,6 +8,7 @@ import {
   usePublicConfig,
 } from "@/hooks/usePublicConfig";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
 import { useNodeOnlineSummaries } from "@/hooks/useNode";
 import { getAdminClients } from "@/services/api";
 import {
@@ -196,6 +197,7 @@ export function RouteProbePanel() {
     for (const summary of onlineSummaries) map.set(summary.uuid, summary.online);
     return map;
   }, [onlineSummaries]);
+  const execAvailability = useKomariExecAvailability();
 
   // 原生 POSIX sh 脚本支持全部 Linux/Alpine/BSD，自动跳过 Windows 及已明确离线的节点（避免拖慢下发超时）。
   const eligibleClients = useMemo(
@@ -204,10 +206,11 @@ export function RouteProbePanel() {
         ? nonMainlandClients.filter(
             (client) =>
               !isWindowsNodeOs(typeof client.os === "string" ? client.os : undefined) &&
-              onlineByUuid.get(client.uuid) !== false,
+              onlineByUuid.get(client.uuid) !== false &&
+              !execAvailability.disabledClients[client.uuid],
           )
         : nonMainlandClients,
-    [engine, nonMainlandClients, onlineByUuid],
+    [engine, nonMainlandClients, onlineByUuid, execAvailability.disabledClients],
   );
   const skippedWindowsCount =
     engine === "native"

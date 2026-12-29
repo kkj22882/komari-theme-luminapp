@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetKomariExecBlockForTests,
-  getKomariExecBlock,
+  clearExecDisabledClients,
+  getKomariExecAvailability,
+  isExecDisabledResult,
   KomariExecBlockedError,
   runKomariExecTask,
 } from "@/services/komariExec";
@@ -71,7 +73,7 @@ describe("runKomariExecTask", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("marks remote exec unavailable when the dispatch endpoint is missing", async () => {
+  it("marks the server as unsupported when the dispatch endpoint is missing", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(jsonResponse(404, { message: "not found" }));
@@ -80,25 +82,55 @@ describe("runKomariExecTask", () => {
     await expect(
       runKomariExecTask(["node-a"], "echo ok", { pollIntervalMs: 1, pollTimeoutMs: 1_000 }),
     ).rejects.toBeInstanceOf(KomariExecBlockedError);
-    expect(getKomariExecBlock()?.reason).toContain("不支持");
+    expect(getKomariExecAvailability().serverUnsupported?.reason).toContain("不支持");
   });
 
-  it("marks unavailable after an all-timeout batch and clears after any completed row", async () => {
-    const allTimeoutFetch = vi
+  it("matches only the exact disabled message, never the offline exit code", () => {
+    expect(
+      isExecDisabledResult({ result: "Remote control is disabled.\n", exitCode: -1 }),
+    ).toBe(true);
+    expect(
+      isExecDisabledResult({ result: "Remote Control Is Disabled", exitCode: -1 }),
+    ).toBe(true);
+    // 离线节点同样写回 exit_code = -1，但文案不同，不能判成禁用。
+    expect(isExecDisabledResult({ result: "Client offline!", exitCode: -1 })).toBe(false);
+    expect(isExecDisabledResult({ result: "Remote control is disabled.", exitCode: 0 })).toBe(false);
+  });
+
+  it("records disabled nodes per client and clears only the node that recovers", async () => {
+    const mixedFetch = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { data: { task_id: "task-3" } }))
-      .mockResolvedValue(jsonResponse(200, { data: { results: [] } }));
-    vi.stubGlobal("fetch", allTimeoutFetch);
+      .mockResolvedValue(
+        jsonResponse(200, {
+          data: {
+            results: [
+              {
+                client: "node-a",
+                result: "Remote control is disabled.",
+                finished_at: "2026-12-29T00:00:00Z",
+                exit_code: -1,
+              },
+              {
+                client: "node-b",
+                result: "Client offline!",
+                finished_at: "2026-12-29T00:00:00Z",
+                exit_code: -1,
+              },
+            ],
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", mixedFetch);
 
-    const report = await runKomariExecTask(["node-a"], "echo ok", {
+    const report = await runKomariExecTask(["node-a", "node-b"], "echo ok", {
       pollIntervalMs: 1,
-      pollTimeoutMs: 20,
+      pollTimeoutMs: 1_000,
     });
-    expect(report.results.size).toBe(0);
-    expect(getKomariExecBlock()?.reason).toContain("--disable-web-ssh");
-    expect(getKomariExecBlock()?.reason).toContain("未返回远程执行结果");
+    expect(report.disabledClients).toEqual(["node-a"]);
+    expect(Object.keys(getKomariExecAvailability().disabledClients)).toEqual(["node-a"]);
 
-    const successFetch = vi
+    const recoverFetch = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { data: { task_id: "task-4" } }))
       .mockResolvedValue(
@@ -115,13 +147,56 @@ describe("runKomariExecTask", () => {
           },
         }),
       );
-    vi.stubGlobal("fetch", successFetch);
+    vi.stubGlobal("fetch", recoverFetch);
 
     const okReport = await runKomariExecTask(["node-a"], "echo ok", {
       pollIntervalMs: 1,
       pollTimeoutMs: 1_000,
     });
+    expect(okReport.disabledClients).toEqual([]);
     expect(okReport.results.get("node-a")?.result).toBe("ok");
-    expect(getKomariExecBlock()).toBeNull();
+    expect(getKomariExecAvailability().disabledClients).toEqual({});
+
+    // 手动清除标记（供提示条按钮使用）。
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(200, { data: { task_id: "task-5" } }))
+        .mockResolvedValue(
+          jsonResponse(200, {
+            data: {
+              results: [
+                {
+                  client: "node-c",
+                  result: "Remote control is disabled.",
+                  finished_at: "2026-12-29T00:00:00Z",
+                  exit_code: -1,
+                },
+              ],
+            },
+          }),
+        ),
+    );
+    await runKomariExecTask(["node-c"], "echo ok", { pollIntervalMs: 1, pollTimeoutMs: 1_000 });
+    expect(Object.keys(getKomariExecAvailability().disabledClients)).toEqual(["node-c"]);
+    clearExecDisabledClients();
+    expect(getKomariExecAvailability().disabledClients).toEqual({});
+  });
+
+  it("does not mark anything when no node answers before the poll timeout", async () => {
+    const silentFetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { data: { task_id: "task-6" } }))
+      .mockResolvedValue(jsonResponse(200, { data: { results: [] } }));
+    vi.stubGlobal("fetch", silentFetch);
+
+    const report = await runKomariExecTask(["node-a"], "echo ok", {
+      pollIntervalMs: 1,
+      pollTimeoutMs: 20,
+    });
+    expect(report.results.size).toBe(0);
+    expect(report.disabledClients).toEqual([]);
+    expect(getKomariExecAvailability().disabledClients).toEqual({});
   });
 });

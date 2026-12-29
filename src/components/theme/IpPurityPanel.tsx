@@ -7,6 +7,7 @@ import { Flag } from "@/components/ui/Flag";
 import { useNodeOnlineSummaries } from "@/hooks/useNode";
 import { saveLatestThemeSettingsPatch, usePublicConfig } from "@/hooks/usePublicConfig";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
 import { getAdminClients } from "@/services/api";
 import {
   clearLegacyIpPurityApiKeys,
@@ -104,15 +105,17 @@ export function IpPurityPanel() {
   );
 
   const clients = useMemo(() => clientsQuery.data ?? [], [clientsQuery.data]);
+  const execAvailability = useKomariExecAvailability();
   const eligibleClients = useMemo(
     () =>
       clients.filter((client) => {
         if (!includeMainland && getCountryCodeFromRegion(client.region) === "CN") return false;
         if (isWindowsNodeOs(typeof client.os === "string" ? client.os : undefined)) return false;
         if (onlineByUuid.get(client.uuid) === false) return false;
+        if (execAvailability.disabledClients[client.uuid]) return false;
         return true;
       }),
-    [clients, includeMainland, onlineByUuid],
+    [clients, includeMainland, onlineByUuid, execAvailability.disabledClients],
   );
 
   const filteredClients = useMemo(() => {

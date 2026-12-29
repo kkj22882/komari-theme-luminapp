@@ -11,6 +11,7 @@
  *    - `POST /probe`    保留管理员手动触发外置插件探针的能力
  */
 import {
+  EXEC_DISABLED_REASON,
   KomariExecTwoFactorError,
   runKomariExecTask,
 } from "@/services/komariExec";
@@ -298,7 +299,7 @@ export async function runNativeUnlockProbe(
   }
 
   const command = buildNativeUnlockProbeCommand(options?.platforms);
-  const { taskId, results: finishedMap } = await runKomariExecTask(uniqueClients, command, {
+  const { taskId, results: finishedMap, disabledClients } = await runKomariExecTask(uniqueClients, command, {
     twoFactorCode: options?.twoFactorCode,
     signal: options?.signal,
     pollIntervalMs: options?.pollIntervalMs ?? POLL_INTERVAL_MS,
@@ -314,8 +315,19 @@ export async function runNativeUnlockProbe(
   const outcomes: NativeUnlockNodeOutcome[] = [];
   const updatedResults: Record<string, string> = {};
 
+  const disabledSet = new Set(disabledClients);
   for (const uuid of uniqueClients) {
     const row = finishedMap.get(uuid);
+    if (disabledSet.has(uuid)) {
+      outcomes.push({
+        uuid,
+        status: "failed",
+        tag: null,
+        entries: [],
+        error: EXEC_DISABLED_REASON,
+      });
+      continue;
+    }
     if (!row) {
       outcomes.push({
         uuid,

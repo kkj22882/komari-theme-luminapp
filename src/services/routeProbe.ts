@@ -403,7 +403,7 @@ export async function runNativeRouteProbeBatch(
   if (uniqueClients.length === 0) return { batchId: "", jobs: [] };
 
   const command = buildNativeRouteProbeCommand(city);
-  const { taskId, results } = await runKomariExecTask(uniqueClients, command, {
+  const { taskId, results, disabledClients } = await runKomariExecTask(uniqueClients, command, {
     twoFactorCode: options.twoFactorCode,
     signal,
     pollIntervalMs: options.pollIntervalMs ?? 2_000,
@@ -416,8 +416,21 @@ export async function runNativeRouteProbeBatch(
   });
 
   const measuredAt = Date.now();
+  const disabledSet = new Set(disabledClients);
   const jobs: RouteProbeJob[] = uniqueClients.map((client) => {
     const row = results.get(client);
+    if (disabledSet.has(client)) {
+      return {
+        client,
+        city,
+        status: "failed",
+        tag: null,
+        error: "exec-disabled",
+        attempts: 1,
+        helperSeenAt: measuredAt,
+        tool: null,
+      };
+    }
     if (!row) {
       return {
         client,

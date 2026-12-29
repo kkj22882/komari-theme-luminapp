@@ -18,6 +18,7 @@
  * 持久化结果仅保存脱敏评分与各库属性，绝不保存真实公网 IP。
  */
 import {
+  EXEC_DISABLED_REASON,
   KomariExecTwoFactorError,
   runKomariExecTask,
 } from "@/services/komariExec";
@@ -1122,9 +1123,19 @@ export async function runNativeIpPurityProbe({
 
   const outcomes: IpPurityNodeOutcome[] = [];
   const updatedResults: IpPurityResults = {};
+  const disabledSet = new Set(execResult.disabledClients);
 
   for (const uuid of uniqueClients) {
     const rec = execResult.results.get(uuid);
+    if (disabledSet.has(uuid)) {
+      outcomes.push({
+        uuid,
+        status: "failed",
+        record: null,
+        error: EXEC_DISABLED_REASON,
+      });
+      continue;
+    }
     if (!rec) {
       outcomes.push({
         uuid,

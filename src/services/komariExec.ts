@@ -22,28 +22,44 @@ export class KomariExecTwoFactorError extends Error {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 远程执行不可用状态（节点 agent --disable-web-ssh / 服务端不支持 exec）        */
+/* 远程执行可用性（节点 agent --disable-web-ssh / 服务端不支持 exec）            */
 /* -------------------------------------------------------------------------- */
 
-const EXEC_BLOCK_STORAGE_KEY = "luminapp:exec-blocked:v1";
-/** 不可用状态 6 小时后自动过期，避免节点恢复后永久停在“不可用”。 */
-const EXEC_BLOCK_TTL_MS = 6 * 60 * 60 * 1000;
+const EXEC_AVAILABILITY_STORAGE_KEY = "luminapp:exec-availability:v1";
+/** 不可用记录 6 小时后自动过期，避免节点恢复后永久停用自动探测。 */
+const EXEC_AVAILABILITY_TTL_MS = 6 * 60 * 60 * 1000;
+/** agent 在 --disable-web-ssh 时对每条远程执行命令返回的固定文案（1.1.40~1.7.10 均一致）。 */
+export const EXEC_DISABLED_RESULT_MESSAGE = "Remote control is disabled.";
+export const EXEC_DISABLED_REASON = "节点已禁用远程执行（--disable-web-ssh）";
 
-export interface KomariExecBlockState {
+export interface ExecDisabledNode {
+  /** 中文原因，供 UI 展示。 */
   reason: string;
   at: number;
 }
 
+export interface KomariExecAvailability {
+  /** 服务端不支持/拒绝 /api/admin/task/exec（404/405）时为非空。 */
+  serverUnsupported: { reason: string; at: number } | null;
+  /** 已确认禁用了远程执行的节点（按 uuid）。 */
+  disabledClients: Record<string, ExecDisabledNode>;
+}
+
 /** 远程执行被服务端拒绝/不支持时抛出，便于调用方与 2FA、登录失效区分。 */
 export class KomariExecBlockedError extends Error {
-  constructor(message = "节点未启用远程执行（或服务端不支持远程执行接口）") {
+  constructor(message = "服务端未开放远程执行接口（/api/admin/task/exec）") {
     super(message);
     this.name = "KomariExecBlockedError";
   }
 }
 
-let execBlockCache: KomariExecBlockState | null | undefined;
-const execBlockListeners = new Set<() => void>();
+const EMPTY_AVAILABILITY: KomariExecAvailability = {
+  serverUnsupported: null,
+  disabledClients: {},
+};
+
+let availabilityCache: KomariExecAvailability | undefined;
+const availabilityListeners = new Set<() => void>();
 
 function getLocalStorageSafe(): Storage | null {
   try {
@@ -54,84 +70,169 @@ function getLocalStorageSafe(): Storage | null {
   }
 }
 
-function readPersistedExecBlock(): KomariExecBlockState | null {
+function readPersistedAvailability(): KomariExecAvailability {
   const storage = getLocalStorageSafe();
-  if (!storage) return null;
+  if (!storage) return EMPTY_AVAILABILITY;
   try {
-    const raw = storage.getItem(EXEC_BLOCK_STORAGE_KEY);
-    if (!raw) return null;
+    const raw = storage.getItem(EXEC_AVAILABILITY_STORAGE_KEY);
+    if (!raw) return EMPTY_AVAILABILITY;
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return null;
-    const reason = toText(parsed.reason);
-    const at = typeof parsed.at === "number" && Number.isFinite(parsed.at) ? parsed.at : 0;
-    if (!reason || at <= 0) return null;
-    if (Date.now() - at > EXEC_BLOCK_TTL_MS) {
-      storage.removeItem(EXEC_BLOCK_STORAGE_KEY);
-      return null;
+    if (!isRecord(parsed)) return EMPTY_AVAILABILITY;
+
+    const now = Date.now();
+    let serverUnsupported: KomariExecAvailability["serverUnsupported"] = null;
+    if (isRecord(parsed.serverUnsupported)) {
+      const reason = toText(parsed.serverUnsupported.reason);
+      const at = typeof parsed.serverUnsupported.at === "number" ? parsed.serverUnsupported.at : 0;
+      if (reason && at > 0 && now - at <= EXEC_AVAILABILITY_TTL_MS) {
+        serverUnsupported = { reason, at };
+      }
     }
-    return { reason, at };
+
+    const disabledClients: Record<string, ExecDisabledNode> = {};
+    if (isRecord(parsed.disabledClients)) {
+      for (const [uuid, entry] of Object.entries(parsed.disabledClients)) {
+        if (!isRecord(entry)) continue;
+        const at = typeof entry.at === "number" ? entry.at : 0;
+        if (at <= 0 || now - at > EXEC_AVAILABILITY_TTL_MS) continue;
+        disabledClients[uuid] = { reason: toText(entry.reason) || EXEC_DISABLED_REASON, at };
+      }
+    }
+    return { serverUnsupported, disabledClients };
   } catch {
-    return null;
+    return EMPTY_AVAILABILITY;
   }
 }
 
-function notifyExecBlockChange(): void {
-  for (const listener of execBlockListeners) listener();
-}
-
-/** 当前是否被标记为“远程执行不可用”；过期状态会被自动清除（不触发订阅通知）。 */
-export function getKomariExecBlock(): KomariExecBlockState | null {
-  if (execBlockCache === undefined) {
-    execBlockCache = readPersistedExecBlock();
-  } else if (execBlockCache && Date.now() - execBlockCache.at > EXEC_BLOCK_TTL_MS) {
-    execBlockCache = null;
-    try {
-      getLocalStorageSafe()?.removeItem(EXEC_BLOCK_STORAGE_KEY);
-    } catch {
-      // 忽略存储不可用
-    }
-  }
-  return execBlockCache ?? null;
-}
-
-/** 订阅不可用状态变化（供 useSyncExternalStore 使用）。 */
-export function subscribeKomariExecBlock(listener: () => void): () => void {
-  execBlockListeners.add(listener);
-  return () => {
-    execBlockListeners.delete(listener);
-  };
-}
-
-/** 标记远程执行不可用，并在本地持久化原因；下一次成功返回结果或 6 小时后自动清除。 */
-export function markKomariExecBlocked(reason: string): void {
-  const next: KomariExecBlockState = {
-    reason: toText(reason) || "节点未响应远程执行",
-    at: Date.now(),
-  };
-  execBlockCache = next;
+function persistAvailability(state: KomariExecAvailability): void {
   try {
-    getLocalStorageSafe()?.setItem(EXEC_BLOCK_STORAGE_KEY, JSON.stringify(next));
+    const storage = getLocalStorageSafe();
+    if (!storage) return;
+    if (!state.serverUnsupported && Object.keys(state.disabledClients).length === 0) {
+      storage.removeItem(EXEC_AVAILABILITY_STORAGE_KEY);
+    } else {
+      storage.setItem(EXEC_AVAILABILITY_STORAGE_KEY, JSON.stringify(state));
+    }
   } catch {
     // 存储写满或被禁用时仅保存在内存中
   }
-  notifyExecBlockChange();
 }
 
-/** 清除不可用状态（管理员手动重试或探测成功时调用）。 */
-export function clearKomariExecBlock(): void {
-  execBlockCache = null;
-  try {
-    getLocalStorageSafe()?.removeItem(EXEC_BLOCK_STORAGE_KEY);
-  } catch {
-    // 忽略
+function notifyAvailabilityChange(): void {
+  for (const listener of availabilityListeners) listener();
+}
+
+function loadAvailability(): KomariExecAvailability {
+  if (availabilityCache === undefined) {
+    availabilityCache = readPersistedAvailability();
   }
-  notifyExecBlockChange();
+  return availabilityCache;
+}
+
+function commitAvailability(next: KomariExecAvailability): void {
+  const prev = loadAvailability();
+  const changed =
+    prev.serverUnsupported?.reason !== next.serverUnsupported?.reason ||
+    prev.serverUnsupported?.at !== next.serverUnsupported?.at ||
+    Object.keys(prev.disabledClients).length !== Object.keys(next.disabledClients).length ||
+    Object.keys(next.disabledClients).some(
+      (uuid) =>
+        prev.disabledClients[uuid]?.at !== next.disabledClients[uuid]?.at ||
+        prev.disabledClients[uuid]?.reason !== next.disabledClients[uuid]?.reason,
+    );
+  if (!changed) return;
+  availabilityCache = next;
+  persistAvailability(next);
+  notifyAvailabilityChange();
+}
+
+/** 供 useSyncExternalStore 使用的不可变快照。 */
+export function getKomariExecAvailability(): KomariExecAvailability {
+  return loadAvailability();
+}
+
+/** 订阅远程执行可用性变化。 */
+export function subscribeKomariExecAvailability(listener: () => void): () => void {
+  availabilityListeners.add(listener);
+  return () => {
+    availabilityListeners.delete(listener);
+  };
+}
+
+/** 该节点是否已确认禁用远程执行（自动探测应将其排除）。 */
+export function isClientExecDisabled(uuid: string): boolean {
+  return Boolean(loadAvailability().disabledClients[uuid]);
+}
+
+/** 服务端是否不支持远程执行接口（整站级，通常无需再尝试原生探测）。 */
+export function isServerExecUnsupported(): boolean {
+  return loadAvailability().serverUnsupported !== null;
+}
+
+/**
+ * 判断一条节点执行结果是否是 “agent 已禁用远程控制” 的固定回包。
+ * 必须同时要求文案匹配：离线节点同样写入 exitCode = -1（"Client offline!"），不能只看退出码。
+ */
+export function isExecDisabledResult(row: Pick<KomariExecResultRow, "result" | "exitCode">): boolean {
+  const text = row.result.trim();
+  return row.exitCode === -1 && /^remote control is disabled\.?$/i.test(text);
+}
+
+/** 标记服务端不支持 /api/admin/task/exec（404/405）。 */
+export function markServerExecUnsupported(reason: string): void {
+  const prev = loadAvailability();
+  commitAvailability({
+    ...prev,
+    serverUnsupported: { reason: toText(reason) || "服务端未开放远程执行接口", at: Date.now() },
+  });
+}
+
+/** 服务端已能正常下发任务时清除“不支持”标记。 */
+export function clearServerExecUnsupported(): void {
+  const prev = loadAvailability();
+  if (!prev.serverUnsupported) return;
+  commitAvailability({ ...prev, serverUnsupported: null });
+}
+
+/**
+ * 批量应用一次远程任务的节点级结果：命中禁用文案的节点加入停用名单，
+ * 正常返回的节点清除其停用标记（手动重测成功即恢复）。不做整站级清除。
+ */
+export function applyExecDisabledOutcomes(
+  disabledClients: readonly string[],
+  healthyClients: readonly string[],
+): void {
+  const prev = loadAvailability();
+  const nextDisabled: Record<string, ExecDisabledNode> = { ...prev.disabledClients };
+  let changed = false;
+  const now = Date.now();
+  for (const uuid of disabledClients) {
+    if (!uuid) continue;
+    if (nextDisabled[uuid]) continue;
+    nextDisabled[uuid] = { reason: EXEC_DISABLED_REASON, at: now };
+    changed = true;
+  }
+  for (const uuid of healthyClients) {
+    if (uuid && nextDisabled[uuid]) {
+      delete nextDisabled[uuid];
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  commitAvailability({ ...prev, disabledClients: nextDisabled });
+}
+
+/** 手动清除所有“节点禁用远程执行”标记（保留服务端不支持标记）。 */
+export function clearExecDisabledClients(): void {
+  const prev = loadAvailability();
+  if (Object.keys(prev.disabledClients).length === 0) return;
+  commitAvailability({ ...prev, disabledClients: {} });
 }
 
 /** 仅测试使用：重置内存缓存与订阅者。 */
 export function __resetKomariExecBlockForTests(): void {
-  execBlockCache = undefined;
-  execBlockListeners.clear();
+  availabilityCache = undefined;
+  availabilityListeners.clear();
 }
 
 export interface KomariExecResultRow {
@@ -144,6 +245,8 @@ export interface KomariExecResultRow {
 export interface KomariExecTaskReport {
   taskId: string;
   results: Map<string, KomariExecResultRow>;
+  /** 本轮被确认禁用了远程执行的节点（其 result 为固定英文回包，已持久化标记）。 */
+  disabledClients: string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -313,7 +416,7 @@ export async function runKomariExecTask(
     }
     if (execStatus === 404 || execStatus === 405) {
       const message = "当前 Komari 服务端不支持 /api/admin/task/exec 远程执行接口";
-      markKomariExecBlocked(message);
+      markServerExecUnsupported(message);
       throw new KomariExecBlockedError(message);
     }
     throw new Error(
@@ -325,6 +428,8 @@ export async function runKomariExecTask(
   if (!taskId) {
     throw new Error("Komari 远程执行未返回有效的 task_id");
   }
+  // 下发成功：服务端支持远程执行，清掉可能残留的“不支持”标记。
+  clearServerExecUnsupported();
 
   const pollIntervalMs = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const pollTimeoutMs = options?.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS;
@@ -421,16 +526,17 @@ export async function runKomariExecTask(
     if (finishedMap.size >= uniqueClients.length) break;
   }
 
-  // 全部目标在超时前都没返回：在线节点却毫无响应，通常是 agent 禁用了远程执行
-  // （--disable-web-ssh）或节点版本不支持 agent.exec。标记为不可用，让自动探测停止重试；
-  // 只要任一节点成功返回就清除标记（手动重测成功即可恢复正常）。
-  if (finishedMap.size === 0) {
-    markKomariExecBlocked(
-      `节点在 ${Math.round(pollTimeoutMs / 1000)} 秒内未返回远程执行结果，可能已禁用远程执行（--disable-web-ssh）`,
-    );
-  } else {
-    clearKomariExecBlock();
+  // 逐行识别 agent 的“Remote control is disabled.”回包：节点级标记，不影响其它节点。
+  // 不能只看 exitCode === -1 —— 离线节点写回的 "Client offline!" 退出码同样是 -1。
+  const disabledClients: string[] = [];
+  const healthyClients: string[] = [];
+  for (const [client, row] of finishedMap) {
+    if (isExecDisabledResult(row)) disabledClients.push(client);
+    else healthyClients.push(client);
+  }
+  if (disabledClients.length > 0 || healthyClients.length > 0) {
+    applyExecDisabledOutcomes(disabledClients, healthyClients);
   }
 
-  return { taskId, results: finishedMap };
+  return { taskId, results: finishedMap, disabledClients };
 }

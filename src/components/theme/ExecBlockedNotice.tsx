@@ -1,28 +1,19 @@
-import { useSyncExternalStore } from "react";
 import { AlertTriangle } from "lucide-react";
-import {
-  clearKomariExecBlock,
-  getKomariExecBlock,
-  subscribeKomariExecBlock,
-  type KomariExecBlockState,
-} from "@/services/komariExec";
-
-/** 订阅“远程执行不可用”状态；SSR / 无 localStorage 环境返回 null。 */
-export function useKomariExecBlock(): KomariExecBlockState | null {
-  return useSyncExternalStore(
-    subscribeKomariExecBlock,
-    getKomariExecBlock,
-    () => null,
-  );
-}
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
+import { clearExecDisabledClients } from "@/services/komariExec";
 
 /**
- * 远程执行不可用提示条（节点 agent --disable-web-ssh、服务端不支持 /api/admin/task/exec，
- * 或在线节点连续整轮超时都会触发）。提醒管理员原生探测依赖远程执行，并给出降级路径。
+ * 远程执行不可用提示条：
+ * - 服务端不支持 /api/admin/task/exec（404/405）时为整站级提示；
+ * - 节点 agent 返回 “Remote control is disabled.” 时按节点记录并在此汇总。
+ * 说明监控/Ping/历史不受影响，并给出各探测的降级路径。
  */
 export function ExecBlockedNotice() {
-  const block = useKomariExecBlock();
-  if (!block) return null;
+  const availability = useKomariExecAvailability();
+  const disabledCount = Object.keys(availability.disabledClients).length;
+  const serverBlocked = availability.serverUnsupported !== null;
+  if (!serverBlocked && disabledCount === 0) return null;
+
   return (
     <div
       role="status"
@@ -30,29 +21,33 @@ export function ExecBlockedNotice() {
     >
       <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
         <AlertTriangle size={14} aria-hidden />
-        远程执行不可用：原生解锁 / 回程 / 去程 / IP 纯净度检测已暂停自动运行
+        {serverBlocked
+          ? "服务端不支持远程执行接口：原生解锁 / 回程 / 去程 / IP 纯净度检测已暂停自动运行"
+          : `${disabledCount} 台节点已禁用远程执行（--disable-web-ssh）：这些节点的原生解锁 / 回程 / 去程 / IP 纯净度检测已暂停自动运行`}
       </div>
       <p>
-        节点没有响应 Komari 远程执行（常见于 agent 启动参数带
-        <code className="mx-1">--disable-web-ssh</code>，或服务端未开放
-        <code className="mx-1">/api/admin/task/exec</code>
-        ）。节点监控、Ping 任务、历史图表不受影响。
+        节点监控、Ping 任务、历史图表不受影响。
+        {serverBlocked
+          ? "服务端返回了不支持 /api/admin/task/exec 的响应，需升级后端或换用插件方案。"
+          : "未被禁用的节点仍会照常自动探测，无需关闭整体自动探测。"}
       </p>
       <p>
         替代方案：IP 解锁改用节点标签
         <code className="mx-1">unlock:</code>
         或下方「按节点手动配置」；三网回程可安装 Transit Route Probe 插件与节点助手；去程与 IP
-        纯净度暂无替代，可在「告警阈值与自动探测调度」里关闭对应自动探测。
+        纯净度暂无替代，可对这些节点忽略其结果。
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <span>最近一次原因：{block.reason}</span>
-        <button
-          type="button"
-          className="theme-manage-button is-compact"
-          onClick={() => clearKomariExecBlock()}
-        >
-          知道了，下次手动检测时重试
-        </button>
+        {serverBlocked && <span>最近一次原因：{availability.serverUnsupported?.reason}</span>}
+        {!serverBlocked && (
+          <button
+            type="button"
+            className="theme-manage-button is-compact"
+            onClick={() => clearExecDisabledClients()}
+          >
+            我知道了，清除节点标记（手动检测时重新验证）
+          </button>
+        )}
       </div>
     </div>
   );

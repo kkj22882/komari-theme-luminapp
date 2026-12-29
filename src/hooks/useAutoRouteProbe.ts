@@ -10,7 +10,7 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { getCountryCodeFromRegion } from "@/utils/geo";
 import { pickTransitRoute } from "@/utils/transitRoute";
 import { mergeRouteProbeCityResults } from "@/utils/routeProbeResults";
-import { getKomariExecBlock } from "@/services/komariExec";
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
 import {
   normalizeThemeSettings,
   ROUTE_PROBE_CITIES,
@@ -67,6 +67,7 @@ export function useAutoRouteProbe() {
   const allMeta = useAllNodeMeta();
   const onlineSummaries = useNodeOnlineSummaries();
   const abortRef = useRef<AbortController | null>(null);
+  const execAvailability = useKomariExecAvailability();
 
   const onlineByUuid = useMemo(() => {
     const map = new Map<string, boolean | null>();
@@ -81,9 +82,11 @@ export function useAutoRouteProbe() {
           !node.hidden &&
           getCountryCodeFromRegion(node.region) !== "CN" &&
           !isWindowsOs(node.os) &&
-          onlineByUuid.get(node.uuid) === true,
+          onlineByUuid.get(node.uuid) === true &&
+          // 已被确认禁用远程执行的节点不参与原生回程探测。
+          !execAvailability.disabledClients[node.uuid],
       ),
-    [allMeta, onlineByUuid],
+    [allMeta, onlineByUuid, execAvailability.disabledClients],
   );
 
   // 每个城市各自挑「从未探测」或「该城市结果超过设定间隔」的节点；开启「仅补缺失结果」时只补从未探测的。
@@ -158,9 +161,9 @@ export function useAutoRouteProbe() {
           city: RouteProbeCitySetting;
           updated: Record<string, string>;
         }> = [];
-        // 没装 Transit Route Probe 插件、且远程执行已被判定不可用时，不再等满轮询超时；
-        // 仍会写入 routeProbeLastRunAt，等不可用状态过期或管理员清除后再自动重试。
-        const nativeBlocked = !pluginAvailable && getKomariExecBlock() !== null;
+        // 服务端不支持远程执行接口时原生回程直接跳过（按节点禁用的已在 batches 里过滤）；
+        // 仍会写入 routeProbeLastRunAt，等状态过期或管理员清除后再自动重试。
+        const nativeBlocked = !pluginAvailable && execAvailability.serverUnsupported !== null;
         for (const batch of batches) {
           if (controller.signal.aborted) break;
           if (!pluginAvailable && nativeBlocked) break;
