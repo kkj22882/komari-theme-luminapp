@@ -1,0 +1,36 @@
+# 贡献与分支规范
+
+本仓库采用「开发分支日常迭代、稳定主线按版本发布」的流程，**不要为每个小修复单独发版或打 tag**。
+
+## 分支模型
+
+| 分支 | 用途 | CI |
+| --- | --- | --- |
+| `develop` | 日常开发与收集 bug 修复；多个未发布修复都合到这里测试 | push / PR 自动运行 lint、test、打包校验（不发布 Release） |
+| `main` | 稳定分支，只在准备发版时从 `develop` 合入 | PR 校验；打 `vX.Y.Z` tag 触发 Release |
+| `feature/*` / `fix/*` | 单个需求的短分支，从 `develop` 拉出，完成后合回 `develop` | PR 校验 |
+
+## 日常开发流程
+
+1. 从 `develop` 创建功能或修复分支（如 `fix/probe-2fa`）。
+2. 在分支上修改代码、补测试；推送到远端后由 CI 跑 `lint` / `test` / 打包校验。
+3. 需要真机验证时，用该分支构建主题包在测试环境或本地验证（**不要直接部署到生产**）。
+4. PR 合入 `develop`；多个修复先在 `develop` 上累积，**不在每次提交时改版本号、不加 release note**。
+5. 准备发版时统一做：
+   - 确认 `develop` CI 通过且没有未完成的高优先级问题；
+   - 三处版本号对齐到目标版本（`package.json`、`komari-theme.json`、`package-lock.json`）；
+   - 新增 `.github/release-notes/vX.Y.Z.md`；
+   - 合入 `main`，在 `main` 打 `vX.Y.Z` tag 并推送，等待 Release 工作流完成；
+   - 需要上线时再按部署流程备份并覆盖主题目录。
+
+## 发版节奏
+
+- 按「一批修复 / 一个功能批次」发布一个版本，不按单个 commit 发版。
+- 版本号遵循 semver：修复类 `PATCH`、功能类 `MINOR`（当前主线为 1.x）。
+- 发版前必须保证：`npm run lint`、`npm run test`、`npm run release` 全部通过，且版本号三处一致、release notes 存在。
+
+## 提交与代码要求
+
+- 不提交 `node_modules/`、`dist/`、`*.zip`、本地备份或密钥文件。
+- 涉及主题设置结构变更时保持向后兼容（读取旧值 + 提供默认值）。
+- 每个 bug 修复尽量附带回归测试（Vitest）。

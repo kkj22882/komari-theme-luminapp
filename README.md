@@ -315,7 +315,7 @@ npm run dev -- --host 0.0.0.0
 1. `package.json`、`komari-theme.json` 与 `package-lock.json` 中的 `version` 一致，且与目标 tag（`vX.Y.Z`）匹配；
 2. 已新增对应的 `.github/release-notes/vX.Y.Z.md`（缺失会导致 tag 工作流失败）。
 
-推荐流程：功能分支开 PR → CI 全绿 → 合并 `main` → 在 `main` 打 tag 推送触发 Release。
+推荐流程（详见 [CONTRIBUTING.md](./CONTRIBUTING.md)）：日常修复合入 `develop` 累积并跑 CI，**不要按单个修复频繁发版**；准备发版时统一把版本号三处对齐到 `vX.Y.Z`、补 `release-notes/vX.Y.Z.md`，再把 `develop` 合入 `main` 并在 `main` 打 tag 触发 Release。
 
 ---
 
