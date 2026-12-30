@@ -300,4 +300,45 @@ describe("probe automation scheduling", () => {
     expect(outcome.skippedReason).toContain("均已禁用远程执行");
     expect(exec.isClientExecDisabled("s")).toBe(true);
   });
+
+  it("counts and prunes probe results belonging to deleted nodes", async () => {
+    const automation = await import("@/services/probeAutomation");
+    const raw = normalizeThemeSettings({
+      unlockResults: { a: "unlock:yt=US@1797660000", ghost: "unlock:yt=US@1797660000" },
+      ipPurityResults: {
+        a: { v4: { score: 80, measuredAt: 1797660000000 } },
+        ghost: { v4: { score: 80, measuredAt: 1797660000000 } },
+      } as never,
+      routeProbeResults: {
+        a: { beijing: "transit-route:ct=4809@1797660000" },
+        ghost: { beijing: "transit-route:ct=4809@1797660000" },
+      } as never,
+      outboundRouteResults: {
+        a: {
+          b: "outbound-route:asns=4134;rtt=1;tool=traceroute@1797660000",
+          ghost: "outbound-route:asns=4134;rtt=1;tool=traceroute@1797660000",
+        },
+        ghostSource: {
+          a: "outbound-route:asns=4134;rtt=1;tool=traceroute@1797660000",
+        },
+      } as never,
+    });
+    const known = new Set(["a", "b"]);
+    const summary = automation.countStaleProbeResults(raw, known);
+    expect(summary).toMatchObject({
+      unlock: 1,
+      ipPurity: 1,
+      route: 1,
+      outbound: 1,
+      outboundTargets: 1,
+      total: 5,
+    });
+    const patch = automation.pruneStaleProbeResults(raw, known);
+    expect(Object.keys(patch.unlockResults)).toEqual(["a"]);
+    expect(Object.keys(patch.ipPurityResults)).toEqual(["a"]);
+    expect(Object.keys(patch.routeProbeResults)).toEqual(["a"]);
+    expect(Object.keys(patch.outboundRouteResults)).toEqual(["a"]);
+    expect(Object.keys(patch.outboundRouteResults.a ?? {})).toEqual(["b"]);
+    expect(automation.countStaleProbeResults({ ...raw, ...patch }, known).total).toBe(0);
+  });
 });

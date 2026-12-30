@@ -667,3 +667,74 @@ export async function runProbeKind(
     return { ok: false, updatedCount: 0, error: describeError(cause) };
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* 失效节点结果清理（theme_settings 里残留的已删除节点 uuid）                    */
+/* -------------------------------------------------------------------------- */
+
+export interface StaleProbeResultSummary {
+  unlock: number;
+  ipPurity: number;
+  route: number;
+  outbound: number;
+  outboundTargets: number;
+  total: number;
+}
+
+/** 统计四项探测结果里已经不在当前节点列表中的条目（用于设置页“清理失效节点数据”）。 */
+export function countStaleProbeResults(
+  settings: Pick<
+    ResolvedThemeSettings,
+    "unlockResults" | "ipPurityResults" | "routeProbeResults" | "outboundRouteResults"
+  >,
+  knownUuids: ReadonlySet<string>,
+): StaleProbeResultSummary {
+  const unlock = Object.keys(settings.unlockResults).filter((uuid) => !knownUuids.has(uuid)).length;
+  const ipPurity = Object.keys(settings.ipPurityResults).filter((uuid) => !knownUuids.has(uuid)).length;
+  const route = Object.keys(settings.routeProbeResults).filter((uuid) => !knownUuids.has(uuid)).length;
+  let outbound = 0;
+  let outboundTargets = 0;
+  for (const [sourceUuid, targets] of Object.entries(settings.outboundRouteResults)) {
+    if (!knownUuids.has(sourceUuid)) {
+      outbound += 1;
+      continue;
+    }
+    for (const targetUuid of Object.keys(targets ?? {})) {
+      if (!knownUuids.has(targetUuid)) outboundTargets += 1;
+    }
+  }
+  return {
+    unlock,
+    ipPurity,
+    route,
+    outbound,
+    outboundTargets,
+    total: unlock + ipPurity + route + outbound + outboundTargets,
+  };
+}
+
+/** 生成清理补丁：只保留仍存在的节点 uuid（含去程源与其目标）。 */
+export function pruneStaleProbeResults(
+  settings: Pick<
+    ResolvedThemeSettings,
+    "unlockResults" | "ipPurityResults" | "routeProbeResults" | "outboundRouteResults"
+  >,
+  knownUuids: ReadonlySet<string>,
+): Pick<
+  ResolvedThemeSettings,
+  "unlockResults" | "ipPurityResults" | "routeProbeResults" | "outboundRouteResults"
+> {
+  const keep = <T,>(map: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(map).filter(([uuid]) => knownUuids.has(uuid)));
+  const outbound = Object.fromEntries(
+    Object.entries(settings.outboundRouteResults)
+      .filter(([sourceUuid]) => knownUuids.has(sourceUuid))
+      .map(([sourceUuid, targets]) => [sourceUuid, keep(targets ?? {})]),
+  );
+  return {
+    unlockResults: keep(settings.unlockResults),
+    ipPurityResults: keep(settings.ipPurityResults),
+    routeProbeResults: keep(settings.routeProbeResults),
+    outboundRouteResults: outbound,
+  };
+}
