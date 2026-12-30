@@ -12,6 +12,7 @@ import {
 import { isPublicIpv4 } from "@/utils/publicIpv4";
 import { saveLatestThemeSettingsPatch } from "@/services/themeSettingsWriter";
 import {
+  EXEC_DISABLED_REASON,
   isClientExecDisabled,
   isServerExecUnsupported,
   pruneExpiredExecAvailability,
@@ -380,6 +381,14 @@ function firstOutcomeError(
   return first?.error ?? undefined;
 }
 
+/** 本轮所有目标都因节点禁用远程执行而失败：按“跳过”处理，不推失败告警。 */
+function allOutcomesExecDisabled(
+  outcomes: ReadonlyArray<{ error?: string | null }> | undefined,
+): boolean {
+  if (!outcomes || outcomes.length === 0) return false;
+  return outcomes.every((outcome) => outcome.error === EXEC_DISABLED_REASON);
+}
+
 async function runUnlock(ctx: ProbeRunContext, now: number): Promise<ProbeRunOutcome> {
   const { settings, nodes, metrics } = ctx;
   const onlineNodes = nodes.filter((node) => isProbeEligible(metrics, node.uuid));
@@ -415,7 +424,11 @@ async function runUnlock(ctx: ProbeRunContext, now: number): Promise<ProbeRunOut
       });
       return { ok: true, updatedCount: count };
     }
-    const detail = firstOutcomeError(report?.outcomes as ReadonlyArray<{ error?: string | null }> | undefined);
+    const outcomes = report?.outcomes as ReadonlyArray<{ error?: string | null }> | undefined;
+    if (allOutcomesExecDisabled(outcomes)) {
+      return { ok: true, updatedCount: 0, skippedReason: "目标节点均已禁用远程执行，已跳过" };
+    }
+    const detail = firstOutcomeError(outcomes);
     return {
       ok: false,
       updatedCount: 0,
@@ -462,7 +475,11 @@ async function runIpPurity(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
       });
       return { ok: true, updatedCount: count };
     }
-    const detail = firstOutcomeError(report?.outcomes as ReadonlyArray<{ error?: string | null }> | undefined);
+    const outcomes = report?.outcomes as ReadonlyArray<{ error?: string | null }> | undefined;
+    if (allOutcomesExecDisabled(outcomes)) {
+      return { ok: true, updatedCount: 0, skippedReason: "目标节点均已禁用远程执行，已跳过" };
+    }
+    const detail = firstOutcomeError(outcomes);
     return {
       ok: false,
       updatedCount: 0,
@@ -541,6 +558,7 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
   let updatedTotal = 0;
   let latestMeasuredAt = 0;
   let twoFactor: unknown = null;
+  let execDisabledSources = 0;
 
   for (const { source, targets } of plan) {
     const label = source.label || source.uuid;
@@ -559,6 +577,9 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
         };
         updatedTotal += Object.keys(entries).length;
         latestMeasuredAt = Math.max(latestMeasuredAt, report.measuredAt || 0);
+      } else if (report.status === "failed" && report.error === EXEC_DISABLED_REASON) {
+        // 该探测源禁用了远程执行：计为跳过，不堆进错误列表。
+        execDisabledSources += 1;
       } else {
         const reason =
           report.error ||
@@ -605,6 +626,9 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
     };
   }
   if (updatedTotal === 0) {
+    if (errors.length === 0 && execDisabledSources > 0) {
+      return { ok: true, updatedCount: 0, skippedReason: "去程探测源均已禁用远程执行，已跳过" };
+    }
     return {
       ok: false,
       updatedCount: 0,
