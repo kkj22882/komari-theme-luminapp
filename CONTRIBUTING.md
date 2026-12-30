@@ -28,6 +28,7 @@
 - 按「一批修复 / 一个功能批次」发布一个版本，不按单个 commit 发版。
 - 版本号遵循 semver：修复类 `PATCH`、功能类 `MINOR`（当前主线为 1.x）。
 - 发版前必须保证：`npm run lint`、`npm run test`、`npm run release` 全部通过，且版本号三处一致、release notes 存在。
+- CI 会在非 tag 构建（分支 / PR）时自动把版本临时改为 `<当前版本>-dev.<短sha>`（例如 `1.2.4-dev.8b40a64`）并产出同名 zip，**仅供测试，切勿用于正式部署**；正式版本只来自 `vX.Y.Z` tag 的 Release 资产。
 
 ## 提交与代码要求
 

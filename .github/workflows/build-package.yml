@@ -37,13 +37,36 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Stamp dev version for non-tag builds
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version")
+          SHA=$(git rev-parse --short HEAD)
+          DEV="${BASE}-dev.${SHA}"
+          node -e '
+            const fs = require("fs");
+            const v = process.argv[1];
+            for (const f of ["package.json", "komari-theme.json"]) {
+              const j = JSON.parse(fs.readFileSync(f, "utf8"));
+              j.version = v;
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+            }
+            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            lock.version = v;
+            if (lock.packages && lock.packages[""]) lock.packages[""].version = v;
+            fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+          ' "$DEV"
+          echo "DEV_VERSION=$DEV" >> "$GITHUB_ENV"
+          echo "Built as dev version: $DEV (仅供分支/PR 测试，不可用于正式发布)"
+
       - name: Build package
         run: npm run release
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Komari-Theme-LuminaPP-package
+          name: Komari-Theme-LuminaPP-${{ github.sha }}
           path: |
             Komari-Theme-LuminaPP-v*.zip
             preview.png
