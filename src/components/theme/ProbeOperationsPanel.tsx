@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Activity, AlertTriangle, CheckCircle2, Clock3, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Clock3, RefreshCw, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { InstancePanel } from "@/components/instance/InstancePanel";
 import { useMinuteClock } from "@/hooks/useClock";
 import { useAllNodeMeta, useAllNodeMetrics } from "@/hooks/useNode";
@@ -9,12 +10,16 @@ import {
   useProbeSchedulerStatus,
 } from "@/hooks/useAutoProbeScheduler";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
+import { saveLatestThemeSettingsPatch, usePublicConfig } from "@/hooks/usePublicConfig";
 import {
+  countStaleProbeResults,
   getProbePendingSummary,
   isProbeAutoDue,
   msUntilProbeAutoDue,
+  pruneStaleProbeResults,
   type ProbeRunKind,
 } from "@/services/probeAutomation";
+import { normalizeThemeSettings } from "@/utils/themeSettings";
 import {
   PROBE_HISTORY_KINDS,
   diffProbeItems,
@@ -311,6 +316,14 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
     getProbeHistoryVersion,
   );
   const [running, setRunning] = useState<ProbeRunKind | "all" | null>(null);
+  const queryClient = useQueryClient();
+  const { data: publicConfig } = usePublicConfig();
+  const [cleaningStale, setCleaningStale] = useState(false);
+  const knownUuids = useMemo(() => new Set(allMeta.map((node) => node.uuid)), [allMeta]);
+  const staleResultSummary = useMemo(
+    () => countStaleProbeResults(settings, knownUuids),
+    [settings, knownUuids],
+  );
   const [operationNote, setOperationNote] = useState<{
     tone: "ok" | "error" | "info";
     text: string;
@@ -445,6 +458,29 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
     setRunning(null);
   };
 
+  const cleanStaleResults = async () => {
+    if (cleaningStale || staleResultSummary.total === 0) return;
+    setCleaningStale(true);
+    setOperationNote(null);
+    try {
+      await saveLatestThemeSettingsPatch(queryClient, publicConfig, (current) => {
+        const normalized = normalizeThemeSettings(current);
+        return pruneStaleProbeResults(normalized, knownUuids);
+      });
+      setOperationNote({
+        tone: "ok",
+        text: `已清理 ${staleResultSummary.total} 条失效节点探测数据（当前节点已不存在）。`,
+      });
+    } catch (cause) {
+      setOperationNote({
+        tone: "error",
+        text: `清理失效节点数据失败：${cause instanceof Error ? cause.message : "未知错误"}`,
+      });
+    } finally {
+      setCleaningStale(false);
+    }
+  };
+
   const renderCardExtras = (summary: ProbeOperationSummary) => {
     if (summary.kind === "route") {
       return (
@@ -577,6 +613,20 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
                 ? `一键重测过期项（${totalPending} 条在线目标）`
                 : "在线目标均无过期结果"}
           </button>
+          {staleResultSummary.total > 0 && (
+            <button
+              type="button"
+              onClick={() => void cleanStaleResults()}
+              disabled={cleaningStale || running !== null}
+              className="control-button inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              title="删除已不在节点列表中的探测结果条目，减小 theme_settings 体积"
+            >
+              <Trash2 size={13} aria-hidden />
+              {cleaningStale
+                ? "正在清理…"
+                : `清理失效节点数据（${staleResultSummary.total} 条）`}
+            </button>
+          )}
           <span className="text-[11px] text-[var(--text-tertiary)]">
             仅重测结果缺失或超过对应间隔的在线节点；回程由首页自动补测。
           </span>
