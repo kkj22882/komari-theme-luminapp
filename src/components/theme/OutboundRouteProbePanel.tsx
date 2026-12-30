@@ -16,6 +16,7 @@ import {
 } from "@/hooks/usePublicConfig";
 import { useAllNodeMeta, useNodeOnlineSummaries } from "@/hooks/useNode";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
 import { getAdminClients } from "@/services/api";
 import { isWindowsNodeOs } from "@/services/routeProbe";
 import {
@@ -151,25 +152,29 @@ export function OutboundRouteProbePanel() {
     [configuredSources],
   );
 
+  const execAvailability = useKomariExecAvailability();
   const addableSourceClients = useMemo(
     () =>
       allClients.filter((client) => {
         if (configuredSourceSet.has(client.uuid)) return false;
+        // 已确认禁用远程执行的节点不能当去程探测源。
+        if (execAvailability.disabledClients[client.uuid]) return false;
         const os = typeof client.os === "string" ? client.os : metaByUuid.get(client.uuid)?.os;
         return !isWindowsNodeOs(os);
       }),
-    [allClients, configuredSourceSet, metaByUuid],
+    [allClients, configuredSourceSet, metaByUuid, execAvailability.disabledClients],
   );
 
   const targetCandidates = useMemo(
     () =>
       allClients.filter((client) => {
+        if (execAvailability.disabledClients[client.uuid]) return false;
         if (onlyNonMainlandTargets && getCountryCodeFromRegion(client.region) === "CN") {
           return false;
         }
         return Boolean(resolveClientIpv4(client.uuid));
       }),
-    [allClients, onlyNonMainlandTargets, resolveClientIpv4],
+    [allClients, onlyNonMainlandTargets, resolveClientIpv4, execAvailability.disabledClients],
   );
 
   const recordedTargetCount = Object.keys(themeSettings.outboundRouteResults).length;
@@ -274,6 +279,13 @@ export function OutboundRouteProbePanel() {
             }
             continue;
           }
+          if (execAvailability.disabledClients[sourceUuid]) {
+            errors.push(`${sourceName} 已禁用远程执行（--disable-web-ssh）`);
+            if (mountedRef.current) {
+              setProbingProgress({ done: idx + 1, total: sourceUuids.length });
+            }
+            continue;
+          }
 
           const targets: OutboundProbeTarget[] = targetPool
             .filter((targetUuid) => targetUuid !== sourceUuid)
@@ -350,6 +362,7 @@ export function OutboundRouteProbePanel() {
     [
       clientNameByUuid,
       configuredSources,
+      execAvailability.disabledClients,
       onlineByUuid,
       persistPatch,
       probing,

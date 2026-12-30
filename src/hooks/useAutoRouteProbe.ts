@@ -10,6 +10,11 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { getCountryCodeFromRegion } from "@/utils/geo";
 import { pickTransitRoute } from "@/utils/transitRoute";
 import { mergeRouteProbeCityResults } from "@/utils/routeProbeResults";
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
+import {
+  isServerExecUnsupported,
+  pruneExpiredExecAvailability,
+} from "@/services/komariExec";
 import {
   normalizeThemeSettings,
   ROUTE_PROBE_CITIES,
@@ -66,6 +71,7 @@ export function useAutoRouteProbe() {
   const allMeta = useAllNodeMeta();
   const onlineSummaries = useNodeOnlineSummaries();
   const abortRef = useRef<AbortController | null>(null);
+  const execAvailability = useKomariExecAvailability();
 
   const onlineByUuid = useMemo(() => {
     const map = new Map<string, boolean | null>();
@@ -80,9 +86,11 @@ export function useAutoRouteProbe() {
           !node.hidden &&
           getCountryCodeFromRegion(node.region) !== "CN" &&
           !isWindowsOs(node.os) &&
-          onlineByUuid.get(node.uuid) === true,
+          onlineByUuid.get(node.uuid) === true &&
+          // 已被确认禁用远程执行的节点不参与原生回程探测。
+          !execAvailability.disabledClients[node.uuid],
       ),
-    [allMeta, onlineByUuid],
+    [allMeta, onlineByUuid, execAvailability.disabledClients],
   );
 
   // 每个城市各自挑「从未探测」或「该城市结果超过设定间隔」的节点；开启「仅补缺失结果」时只补从未探测的。
@@ -130,6 +138,7 @@ export function useAutoRouteProbe() {
     const execute = async () => {
       if (cancelled) return;
       if (document.visibilityState === "hidden") return;
+      pruneExpiredExecAvailability();
 
       const now = Date.now();
       if (now - settings.routeProbeLastRunAt < routeCooldownMinutes * 60 * 1000) return;
@@ -142,7 +151,9 @@ export function useAutoRouteProbe() {
         // 按需加载探测引擎，避免未登录访客或无需补测时将远程 shell 脚本打入首屏包。
         const {
           collectRouteProbeResults,
+          filterClientsWithOnlineHelpers,
           getRouteProbeHealth,
+          getRouteProbeRoster,
           RouteProbeTwoFactorError,
           runNativeRouteProbeBatch,
           runRouteProbeBatch,
@@ -153,16 +164,35 @@ export function useAutoRouteProbe() {
           .then(() => true)
           .catch(() => false);
 
+        // 插件模式下先按 roster 过滤出“助手在线”的节点：没有 helper 的节点入队只会变成
+        // 永远没人领取的 queued job（线上已见 25 个此类积压）。roster 获取失败时退回不过滤。
+        let pluginReadyClients: Set<string> | null = null;
+        if (pluginAvailable) {
+          const allUuids = [...new Set(batches.flatMap((batch) => batch.uuids))];
+          pluginReadyClients = await getRouteProbeRoster(allUuids, controller.signal)
+            .then((roster) => new Set(filterClientsWithOnlineHelpers(allUuids, roster)))
+            .catch(() => null);
+        }
+
         const updatesByCity: Array<{
           city: RouteProbeCitySetting;
           updated: Record<string, string>;
         }> = [];
+        // 按节点禁用的已在 batches 里过滤；服务端不支持远程执行接口时原生回程直接跳过
+        // （每批都重新读一次，第一批 404 后后续城市不再空发）。仍会写入 routeProbeLastRunAt，
+        // 等状态过期或管理员清除后再自动重试。
         for (const batch of batches) {
           if (controller.signal.aborted) break;
+          if (!pluginAvailable && isServerExecUnsupported()) break;
+          const targetUuids =
+            pluginAvailable && pluginReadyClients
+              ? batch.uuids.filter((uuid) => pluginReadyClients.has(uuid))
+              : batch.uuids;
+          if (targetUuids.length === 0) continue;
           try {
             const probed = pluginAvailable
-              ? await runRouteProbeBatch(batch.uuids, batch.city, controller.signal)
-              : await runNativeRouteProbeBatch(batch.uuids, batch.city, controller.signal);
+              ? await runRouteProbeBatch(targetUuids, batch.city, controller.signal)
+              : await runNativeRouteProbeBatch(targetUuids, batch.city, controller.signal);
             const updated = collectRouteProbeResults(probed);
             if (Object.keys(updated).length > 0) {
               updatesByCity.push({ city: batch.city, updated });

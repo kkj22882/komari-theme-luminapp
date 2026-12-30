@@ -8,6 +8,7 @@ import {
   usePublicConfig,
 } from "@/hooks/usePublicConfig";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
+import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
 import { useNodeOnlineSummaries } from "@/hooks/useNode";
 import { getAdminClients } from "@/services/api";
 import {
@@ -62,6 +63,7 @@ interface ProbeSummary {
   updated: number;
   helperOffline: number;
   noTraceroute: number;
+  execDisabled: number;
   failed: number;
   pending: number;
   tools: string[];
@@ -80,6 +82,7 @@ function summarizeBatch(batch: RouteProbeBatch, engine: ProbeEngine): ProbeSumma
     updated: 0,
     helperOffline: 0,
     noTraceroute: 0,
+    execDisabled: 0,
     failed: 0,
     pending: 0,
     tools: [],
@@ -93,6 +96,8 @@ function summarizeBatch(batch: RouteProbeBatch, engine: ProbeEngine): ProbeSumma
       summary.updated += 1;
     } else if (job.error === "no-traceroute") {
       summary.noTraceroute += 1;
+    } else if (job.error === "exec-disabled") {
+      summary.execDisabled += 1;
     } else if (engine === "plugin" && job.attempts === 0) {
       summary.helperOffline += 1;
     } else {
@@ -108,6 +113,7 @@ function summaryText(summary: ProbeSummary) {
   if (summary.updated) parts.push(`${summary.updated} 台已更新`);
   if (summary.helperOffline) parts.push(`${summary.helperOffline} 台助手未连接`);
   if (summary.noTraceroute) parts.push(`${summary.noTraceroute} 台缺少追踪工具`);
+  if (summary.execDisabled) parts.push(`${summary.execDisabled} 台已禁用远程执行`);
   if (summary.failed) parts.push(`${summary.failed} 台探测失败`);
   if (summary.pending) parts.push(`${summary.pending} 台超时或离线`);
   const text = parts.join("，") || "本轮没有可用结果";
@@ -196,6 +202,7 @@ export function RouteProbePanel() {
     for (const summary of onlineSummaries) map.set(summary.uuid, summary.online);
     return map;
   }, [onlineSummaries]);
+  const execAvailability = useKomariExecAvailability();
 
   // 原生 POSIX sh 脚本支持全部 Linux/Alpine/BSD，自动跳过 Windows 及已明确离线的节点（避免拖慢下发超时）。
   const eligibleClients = useMemo(
@@ -204,10 +211,11 @@ export function RouteProbePanel() {
         ? nonMainlandClients.filter(
             (client) =>
               !isWindowsNodeOs(typeof client.os === "string" ? client.os : undefined) &&
-              onlineByUuid.get(client.uuid) !== false,
+              onlineByUuid.get(client.uuid) !== false &&
+              !execAvailability.disabledClients[client.uuid],
           )
         : nonMainlandClients,
-    [engine, nonMainlandClients, onlineByUuid],
+    [engine, nonMainlandClients, onlineByUuid, execAvailability.disabledClients],
   );
   const skippedWindowsCount =
     engine === "native"

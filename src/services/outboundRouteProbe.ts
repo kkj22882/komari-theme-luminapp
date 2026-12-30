@@ -5,6 +5,7 @@
  * - 持久化结果严格脱敏，仅保存骨干 ASN 链与延迟，绝不写入目标真实 IP
  */
 import {
+  EXEC_DISABLED_REASON,
   KomariExecTwoFactorError,
   runKomariExecTask,
 } from "@/services/komariExec";
@@ -217,7 +218,7 @@ export async function runNativeOutboundRouteProbe({
   const batches = Math.ceil(validTargets.length / 4);
   const adaptiveTimeout = Math.min(150_000, Math.max(55_000, 30_000 + batches * 22_000));
 
-  const { taskId, results } = await runKomariExecTask([sourceUuid], command, {
+  const { taskId, results, disabledClients } = await runKomariExecTask([sourceUuid], command, {
     twoFactorCode,
     signal,
     pollIntervalMs,
@@ -229,6 +230,17 @@ export async function runNativeOutboundRouteProbe({
   });
 
   const measuredAt = Date.now();
+  if (disabledClients.includes(sourceUuid)) {
+    return {
+      taskId,
+      sourceUuid,
+      tool: null,
+      status: "failed",
+      updatedByTarget: {},
+      error: EXEC_DISABLED_REASON,
+      measuredAt,
+    };
+  }
   const row = results.get(sourceUuid);
   if (!row) {
     return {

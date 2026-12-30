@@ -403,7 +403,7 @@ export async function runNativeRouteProbeBatch(
   if (uniqueClients.length === 0) return { batchId: "", jobs: [] };
 
   const command = buildNativeRouteProbeCommand(city);
-  const { taskId, results } = await runKomariExecTask(uniqueClients, command, {
+  const { taskId, results, disabledClients } = await runKomariExecTask(uniqueClients, command, {
     twoFactorCode: options.twoFactorCode,
     signal,
     pollIntervalMs: options.pollIntervalMs ?? 2_000,
@@ -416,8 +416,21 @@ export async function runNativeRouteProbeBatch(
   });
 
   const measuredAt = Date.now();
+  const disabledSet = new Set(disabledClients);
   const jobs: RouteProbeJob[] = uniqueClients.map((client) => {
     const row = results.get(client);
+    if (disabledSet.has(client)) {
+      return {
+        client,
+        city,
+        status: "failed",
+        tag: null,
+        error: "exec-disabled",
+        attempts: 1,
+        helperSeenAt: measuredAt,
+        tool: null,
+      };
+    }
     if (!row) {
       return {
         client,
@@ -589,6 +602,31 @@ export function getRouteProbeRoster(
       );
     }),
   ).then((entries) => entries.flat());
+}
+
+/** 助手最近一次轮询在这个窗口内才算“在线”，可接收回程任务。 */
+export const ROUTE_HELPER_ONLINE_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * 只保留助手在线的节点：插件模式下给没有 helper 的节点入队只会产生永远没人领取的 queued job。
+ */
+export function filterClientsWithOnlineHelpers(
+  clients: readonly string[],
+  roster: readonly RouteProbeRosterEntry[],
+  now = Date.now(),
+  maxAgeMs = ROUTE_HELPER_ONLINE_WINDOW_MS,
+): string[] {
+  const online = new Set(
+    roster
+      .filter(
+        (entry) =>
+          typeof entry.helperSeenAt === "number" &&
+          now - entry.helperSeenAt <= maxAgeMs &&
+          entry.helperSeenAt <= now + 60_000,
+      )
+      .map((entry) => entry.client),
+  );
+  return clients.filter((client) => online.has(client));
 }
 
 export function enqueueRouteProbe(

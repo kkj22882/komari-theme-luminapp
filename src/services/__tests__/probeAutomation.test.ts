@@ -212,4 +212,92 @@ describe("probe automation scheduling", () => {
     expect(noSources).toMatchObject({ ok: true, updatedCount: 0 });
     expect(noSources.skippedReason).toContain("去程探测源");
   });
+
+  it("excludes nodes confirmed to disable remote exec from auto probe targets", async () => {
+    const exec = await import("@/services/komariExec");
+    exec.applyExecDisabledOutcomes(["s"], []);
+    const automation = await import("@/services/probeAutomation");
+    const now = 1_764_050_000_000;
+    const nodes = makeNodes();
+    const metrics = makeMetrics();
+    const settings = normalizeThemeSettings({ probeAutoEnabled: { unlock: true } });
+
+    // 禁用节点不计入“待测”，避免每轮重复下发必败任务。
+    expect(automation.getProbePendingSummary("unlock", settings, nodes, metrics, now)).toEqual({
+      total: 1,
+      pending: 1,
+    });
+
+    // 全部在线节点都被禁用时整轮跳过。
+    exec.applyExecDisabledOutcomes(["t"], []);
+    const allDisabled = await automation.runProbeKind("unlock", {
+      settings,
+      nodes,
+      metrics,
+      queryClient: {} as never,
+      mode: "auto",
+    });
+    expect(allDisabled).toMatchObject({ ok: true, updatedCount: 0 });
+    expect(allDisabled.skippedReason).toContain("已禁用远程执行");
+  });
+
+  it("skips auto probes entirely when the server does not support remote exec", async () => {
+    const exec = await import("@/services/komariExec");
+    exec.markServerExecUnsupported("当前 Komari 服务端不支持 /api/admin/task/exec 远程执行接口");
+    const automation = await import("@/services/probeAutomation");
+    const settings = normalizeThemeSettings({ probeAutoEnabled: { unlock: true } });
+
+    const outcome = await automation.runProbeKind("unlock", {
+      settings,
+      nodes: makeNodes(),
+      metrics: makeMetrics(),
+      queryClient: {} as never,
+      mode: "auto",
+    });
+    expect(outcome).toMatchObject({ ok: true, updatedCount: 0 });
+    expect(outcome.skippedReason).toContain("服务端不支持 /api/admin/task/exec");
+  });
+
+  it("returns a skip instead of a failure when every target disables remote exec", async () => {
+    const jsonResponse = (status: number, body: unknown): Response =>
+      ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => body,
+      }) as unknown as Response;
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(200, { data: { task_id: "t-disabled" } }))
+        .mockResolvedValue(
+          jsonResponse(200, {
+            data: {
+              results: [
+                {
+                  client: "s",
+                  result: "Remote control is disabled.",
+                  finished_at: "2026-12-30T00:00:00Z",
+                  exit_code: -1,
+                },
+              ],
+            },
+          }),
+        ),
+    );
+
+    const automation = await import("@/services/probeAutomation");
+    const exec = await import("@/services/komariExec");
+    const outcome = await automation.runProbeKind("unlock", {
+      settings: normalizeThemeSettings({}),
+      nodes: [makeNodes()[0]!],
+      metrics: { s: { online: true } } as unknown as Record<string, NodeMetrics>,
+      queryClient: {} as never,
+      mode: "auto",
+    });
+    expect(outcome).toMatchObject({ ok: true, updatedCount: 0 });
+    expect(outcome.skippedReason).toContain("均已禁用远程执行");
+    expect(exec.isClientExecDisabled("s")).toBe(true);
+  });
 });
