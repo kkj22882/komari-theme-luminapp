@@ -604,6 +604,31 @@ export function getRouteProbeRoster(
   ).then((entries) => entries.flat());
 }
 
+/** 助手最近一次轮询在这个窗口内才算“在线”，可接收回程任务。 */
+export const ROUTE_HELPER_ONLINE_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * 只保留助手在线的节点：插件模式下给没有 helper 的节点入队只会产生永远没人领取的 queued job。
+ */
+export function filterClientsWithOnlineHelpers(
+  clients: readonly string[],
+  roster: readonly RouteProbeRosterEntry[],
+  now = Date.now(),
+  maxAgeMs = ROUTE_HELPER_ONLINE_WINDOW_MS,
+): string[] {
+  const online = new Set(
+    roster
+      .filter(
+        (entry) =>
+          typeof entry.helperSeenAt === "number" &&
+          now - entry.helperSeenAt <= maxAgeMs &&
+          entry.helperSeenAt <= now + 60_000,
+      )
+      .map((entry) => entry.client),
+  );
+  return clients.filter((client) => online.has(client));
+}
+
 export function enqueueRouteProbe(
   clients: string[],
   city: RouteProbeCity,

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildNativeRouteProbeCommand,
   collectRouteProbeResults,
+  filterClientsWithOnlineHelpers,
   getRouteProbeHealth,
   getRouteProbeRoster,
   inferBackboneAsnFromIp,
@@ -404,5 +405,17 @@ describe("native multi-OS & Alpine route probe", () => {
     expect(collectRouteProbeResults(batch)["alpine-node"]).toMatch(
       /^transit-route:ct=4809\.4809,cu=9929,cm=58807@\d+$/,
     );
+  });
+
+  it("enqueues plugin route jobs only for clients whose helper polled recently", () => {
+    const now = 1_770_000_000_000;
+    const roster = [
+      { client: "fresh", helperSeenAt: now - 60_000, lastSuccessAt: null, lastError: null },
+      { client: "stale", helperSeenAt: now - 10 * 60_000, lastSuccessAt: null, lastError: null },
+      { client: "never", helperSeenAt: null, lastSuccessAt: null, lastError: null },
+    ];
+    expect(
+      filterClientsWithOnlineHelpers(["fresh", "stale", "never", "unknown"], roster, now),
+    ).toEqual(["fresh"]);
   });
 });

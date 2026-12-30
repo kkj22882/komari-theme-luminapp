@@ -151,7 +151,9 @@ export function useAutoRouteProbe() {
         // 按需加载探测引擎，避免未登录访客或无需补测时将远程 shell 脚本打入首屏包。
         const {
           collectRouteProbeResults,
+          filterClientsWithOnlineHelpers,
           getRouteProbeHealth,
+          getRouteProbeRoster,
           RouteProbeTwoFactorError,
           runNativeRouteProbeBatch,
           runRouteProbeBatch,
@@ -161,6 +163,16 @@ export function useAutoRouteProbe() {
         const pluginAvailable = await getRouteProbeHealth(controller.signal)
           .then(() => true)
           .catch(() => false);
+
+        // 插件模式下先按 roster 过滤出“助手在线”的节点：没有 helper 的节点入队只会变成
+        // 永远没人领取的 queued job（线上已见 25 个此类积压）。roster 获取失败时退回不过滤。
+        let pluginReadyClients: Set<string> | null = null;
+        if (pluginAvailable) {
+          const allUuids = [...new Set(batches.flatMap((batch) => batch.uuids))];
+          pluginReadyClients = await getRouteProbeRoster(allUuids, controller.signal)
+            .then((roster) => new Set(filterClientsWithOnlineHelpers(allUuids, roster)))
+            .catch(() => null);
+        }
 
         const updatesByCity: Array<{
           city: RouteProbeCitySetting;
@@ -172,10 +184,15 @@ export function useAutoRouteProbe() {
         for (const batch of batches) {
           if (controller.signal.aborted) break;
           if (!pluginAvailable && isServerExecUnsupported()) break;
+          const targetUuids =
+            pluginAvailable && pluginReadyClients
+              ? batch.uuids.filter((uuid) => pluginReadyClients.has(uuid))
+              : batch.uuids;
+          if (targetUuids.length === 0) continue;
           try {
             const probed = pluginAvailable
-              ? await runRouteProbeBatch(batch.uuids, batch.city, controller.signal)
-              : await runNativeRouteProbeBatch(batch.uuids, batch.city, controller.signal);
+              ? await runRouteProbeBatch(targetUuids, batch.city, controller.signal)
+              : await runNativeRouteProbeBatch(targetUuids, batch.city, controller.signal);
             const updated = collectRouteProbeResults(probed);
             if (Object.keys(updated).length > 0) {
               updatesByCity.push({ city: batch.city, updated });
