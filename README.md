@@ -1,6 +1,6 @@
 # Komari-Theme-LuminaPP
 
-基于 [komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina) 的增强分支，使用 **React 19 + TypeScript + Vite 8 + Tailwind CSS 4** 构建的 [Komari](https://github.com/komari-monitor/komari) 服务器监控主题。
+使用 **React 19 + TypeScript + Vite 8 + Tailwind CSS 4** 构建的 [Komari](https://github.com/komari-monitor/komari) 服务器监控主题。项目谱系：**Lumina（原版 [stqfdyr/komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina)）→ [kaomu/komari-theme-luminapp](https://github.com/kaomu/komari-theme-luminapp)（上游）→ 本仓库（增强分支）**。
 
 [![Release](https://img.shields.io/github/v/release/kkj22882/komari-theme-luminapp)](https://github.com/kkj22882/komari-theme-luminapp/releases)
 [![Build](https://github.com/kkj22882/komari-theme-luminapp/actions/workflows/build-package.yml/badge.svg)](https://github.com/kkj22882/komari-theme-luminapp/actions/workflows/build-package.yml)
@@ -108,7 +108,7 @@ transit-route:ct=4809.4837,cu=10099.4837,cm=58453@1730000000
 2. 登录 Komari 管理后台 → 主题管理 → 上传 ZIP 并启用 **Komari-Theme-LuminaPP**。
 3. 进入后台「主题设置」（或访问 `/settings`）配置外观、卡片显示、延迟检测、资产统计与扩展探测。
 
-> 原生探测需要节点 agent 允许远程执行（不要加 `--disable-web-ssh`，或勾选安装页的「取消远程控制」）。若节点侧禁用了远程控制，主题会自动按上表降级，不会影响监控主体。
+> 原生探测需要节点 agent 允许远程执行：**不要**给 agent 加 `--disable-web-ssh`，也**不要**在安装页勾选「取消远程控制」。若节点侧已禁用远程控制，主题会自动按上表降级，不影响监控主体。
 
 ---
 
@@ -215,15 +215,15 @@ transit-route:ct=4809.4837,cu=10099.4837,cm=58453@1730000000
 
 ### 方式一：VPS 上传自定义视频
 
-Komari 常见安装目录下，主题视频资源位置为：
+主题视频资源位于 Komari 数据目录下（`<数据目录>/theme/LuminaPP/dist/assets`）。常见 docker 部署为 `/komari/data/theme/LuminaPP/dist/assets`，本仓库示例部署为 `/data/apps/komari/data/theme/LuminaPP/dist/assets`，**请按你的安装/挂载路径调整**：
 
 ```text
-/komari/data/theme/LuminaPP/dist/assets
+<你的 Komari 数据目录>/theme/LuminaPP/dist/assets
 ```
 
 自定义视频文件名请勿与内置测试视频同名（以 `my-background.mp4` 为例）：
 
-1. 先把视频上传到 `/komari` 作为长期备份（本地执行，`VPS_IP` 替换为服务器地址）：
+1. 先把视频上传到数据目录（如 `/komari`，按实际挂载替换）作为长期备份（本地执行，`VPS_IP` 替换为服务器地址）：
 
    ```bash
    scp ./background.mp4 root@VPS_IP:/komari/my-background.mp4
@@ -233,13 +233,13 @@ Komari 常见安装目录下，主题视频资源位置为：
 
    ```bash
    ssh root@VPS_IP
-   cp -f /komari/my-background.mp4 /komari/data/theme/LuminaPP/dist/assets/my-background.mp4
-   chmod 644 /komari/data/theme/LuminaPP/dist/assets/my-background.mp4
+   cp -f /komari/my-background.mp4 <数据目录>/theme/LuminaPP/dist/assets/my-background.mp4
+   chmod 644 <数据目录>/theme/LuminaPP/dist/assets/my-background.mp4
    ```
 
 3. 在主题管理中启用自定义背景并选择 **视频**，将地址改为 `/assets/my-background.mp4`，保存后刷新。
 
-> 更新或重装主题会覆盖 `dist/assets/`，保留 `/komari/my-background.mp4` 备份后只需重复第 2 步。
+> 更新或重装主题会覆盖 `dist/assets/`，保留备份文件后只需重复第 2 步。
 
 ### 方式二：自行构建打包
 
@@ -261,7 +261,7 @@ npm install         # 安装依赖
 npm run dev         # 启动 Vite 开发服务器
 npm run lint        # ESLint 代码检查
 npm run typecheck   # TypeScript 类型检查（tsc -b）
-npm run test        # 运行 Vitest 单元测试（95 文件 / 690 用例）
+npm run test        # 运行全部 Vitest 单元测试
 npm run test:watch  # 监听模式运行单元测试
 npm run build       # 类型检查 + Vite 生产构建
 npm run package     # 构建并生成 preview.png 与 Komari-Theme-LuminaPP-vX.Y.Z.zip
@@ -284,7 +284,7 @@ npm run dev -- --host 0.0.0.0
 │   ├── components/     # 业务与通用组件（instance / node / shell / theme / traffic / ui）
 │   ├── dev/            # 本地开发 Mock API（?mock=1）
 │   ├── hooks/          # 自定义 React Hooks（含远程执行可用性订阅）
-│   ├── pages/          # 路由页面（Home / Instance / Traffic / Observatory / Assets / ThemeManage / NotFound）
+│   ├── pages/          # 路由页面（Home / Instance / Traffic / Observatory / Assets / Compare / ThemeManage / NotFound）
 │   ├── services/       # Komari API、RPC2、WebSocket、远程执行封装与伴生插件客户端
 │   ├── styles/         # 样式文件与设计 Token
 │   ├── types/          # Zod Schema 与 TypeScript 类型定义
@@ -323,7 +323,7 @@ npm run dev -- --host 0.0.0.0
 
 完整变更见 [Release Notes](https://github.com/kkj22882/komari-theme-luminapp/releases) 与 `.github/release-notes/`。
 
-- **v1.2.3（优化）**：今日流量查询减负——上下行速率采样上限 48 点（峰值数值不变，峰值时刻精度约 20~30 分钟），35 节点查询约 3.4s → 2.2s、响应约 952KB → 228KB。
+- **v1.2.3（优化）**：今日流量查询减负——上下行速率采样上限 48 点（峰值数值不变，峰值时刻精度约 20~30 分钟）；35 节点规模下响应体积稳定约 952KB → 228KB（-76%），耗时通常下降，但受服务端缓存与并发影响会波动。
 - **v1.2.2（修复 / 增强）**：节点禁用远程控制（`--disable-web-ssh`）时自动降级与提示；WAF 非 JSON 403 可读提示；回程插件按 helper roster 过滤入队；「清理失效节点数据」按钮（hydrated 防护 + 二次确认）；PR CI 门禁。
 - **v1.2.1**：三网回程保留重复 ASN 与多跳路径；仅在真正抵达目标时接受结果。
 - **v1.2.0**：轻玻璃材质、多线路图表风格、观测站、首页搜索快捷键。
