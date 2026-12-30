@@ -321,6 +321,7 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
   const { hydrated: nodeStoreHydrated } = useNodeStoreStatus();
   const [cleaningStale, setCleaningStale] = useState(false);
   const [confirmingCleanStale, setConfirmingCleanStale] = useState(false);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const knownUuids = useMemo(() => new Set(allMeta.map((node) => node.uuid)), [allMeta]);
   const staleResultSummary = useMemo(
     () => countStaleProbeResults(settings, knownUuids),
@@ -401,8 +402,18 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
     setRunning(kind);
     setOperationNote(null);
     try {
-      const outcome = await runProbe(kind, { staleOnly });
+      const outcome = await runProbe(kind, {
+        staleOnly,
+        twoFactorCode: twoFactorCode.trim() || undefined,
+      });
       const label = PROBE_RUN_KIND_LABELS[kind];
+      if (outcome.twoFactorRequired) {
+        setOperationNote({
+          tone: "info",
+          text: `${label}：后台开启了 2FA，请在上方输入 6 位动态验证码后重新点击重测。`,
+        });
+        return;
+      }
       if (outcome.ok) {
         setOperationNote({
           tone: "ok",
@@ -445,7 +456,18 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
     for (const kind of kinds) {
       const label = PROBE_RUN_KIND_LABELS[kind];
       try {
-        const outcome = await runProbe(kind, { staleOnly: true });
+        const outcome = await runProbe(kind, {
+          staleOnly: true,
+          twoFactorCode: twoFactorCode.trim() || undefined,
+        });
+        if (outcome.twoFactorRequired) {
+          setOperationNote({
+            tone: "info",
+            text: "后台开启了 2FA：过期项未重测。请在上方输入 6 位动态验证码后重新点击重测。",
+          });
+          setRunning(null);
+          return;
+        }
         if (outcome.ok) {
           messages.push(`${label}更新 ${outcome.updatedCount} 条`);
         } else {
@@ -628,6 +650,20 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
                 ? `一键重测过期项（${totalPending} 条在线目标）`
                 : "在线目标均无过期结果"}
           </button>
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-tertiary)]">
+            2FA 验证码
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={twoFactorCode}
+              onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="已开启时填 6 位"
+              className="w-24 rounded-md border border-[var(--border-subtle)] bg-transparent px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-500)]"
+              aria-label="2FA 验证码（已开启两步验证时填写）"
+            />
+          </label>
           {canCleanStaleResults &&
             (confirmingCleanStale ? (
               <span className="inline-flex flex-wrap items-center gap-2">
