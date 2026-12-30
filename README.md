@@ -1,79 +1,146 @@
 # Komari-Theme-LuminaPP
 
-基于 [komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina) 的增强分支，使用 React 19 + TypeScript + Vite 8 + Tailwind CSS 4 构建的 [Komari](https://github.com/komari-monitor/komari) 服务器监控主题。
+基于 [komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina) 的增强分支，使用 **React 19 + TypeScript + Vite 8 + Tailwind CSS 4** 构建的 [Komari](https://github.com/komari-monitor/komari) 服务器监控主题。
+
+[![Release](https://img.shields.io/github/v/release/kkj22882/komari-theme-luminapp)](https://github.com/kkj22882/komari-theme-luminapp/releases)
+[![Build](https://github.com/kkj22882/komari-theme-luminapp/actions/workflows/build-package.yml/badge.svg)](https://github.com/kkj22882/komari-theme-luminapp/actions/workflows/build-package.yml)
 
 <p align="center">
   <img src="docs/images/theme-preview.png" alt="Komari-Theme-LuminaPP 综合预览" width="90%">
 </p>
 
-> 一直以来，比较支持这样一个观点：**如果有比较特殊的需求，并且自己具备相关能力，最好可以进行二次开发**，原因主要有几点：
-> 1. 需考虑大方向设计维护。毕竟公用产品，但每个兄弟的审美、习惯和需求都有所不同，“众口难调”，自己喜欢的才是最好的。
-> 2. 能力、精力有限。我是后端开发，前端也仅是通过 Vibe Coding 完成。如果兄弟具备前端开发能力，最好是再开发。
-> 3. 版本存在滞后性。有问题或者好建议我会记录并在后续版本中处理，但现实本职与生活影响，时间并非充裕。
->
-> 产品最初的价值和目标，是希望兄弟们用得、看得、体验舒服。所以，无论是建议、功能优化、交互逻辑、设计思路，还是发现 Bug，都非常欢迎积极、开放地提交 Issue。
+> **关于二次开发**：每个站点的审美、习惯和需求都不同，喜欢的才是最好的；作者精力有限，版本也存在滞后性。无论功能建议、交互优化、设计思路还是 Bug，都欢迎提交 Issue。本项目是 [kaomu/komari-theme-luminapp](https://github.com/kaomu/komari-theme-luminapp) 的增强分支，感谢上游作者的持续维护。
+
+## 目录
+
+- [核心特性](#核心特性)
+- [远程执行依赖与降级](#远程执行依赖与降级)
+- [手动标签速查](#手动标签速查)
+- [安装与使用](#安装与使用)
+- [可选伴生插件联动](#可选伴生插件联动)
+- [常见问题](#常见问题)
+- [界面预览](#界面预览)
+- [自定义视频背景](#自定义视频背景)
+- [本地开发与构建](#本地开发与构建)
+- [发版流程](#发版流程)
+- [更新日志](#更新日志)
+- [致谢与参考](#致谢与参考)
 
 ---
 
 ## 核心特性
 
-### v1.2.1 回程检测修复
-- 完整保留原生回程输出中的重复 ASN 与多跳路径，不再在 8 个 ASN 后截断。
-- 北京 / 上海 / 广州三网结果仅在确实抵达对应目标时接受，兼容脚本输出的目标 IPv4 映射；旧版输出格式继续按原有规则解析。
-- 不更改设置结构或后端接口；已有配置继续有效。
+### 远程探测与「禁用远程控制」兼容
 
-### v1.2.0 轻玻璃 · 观测站
-- **卡片表面材质预设**：外观设置新增 `classic`（经典）/ `frost`（轻玻璃）/ `tint`（染色玻璃）/ `contrast`（高对比）四档，默认 `classic` 与旧版逐像素一致；材质只通过颜色、描边、阴影与内嵌微面板令牌表达，不对整张卡片使用 `backdrop-filter`。微面板与离线节点降饱和仅在非经典材质下生效。
-- **多线路图表风格**：多线路 Ping 的延迟/丢包图表可选 `bars`（柱条，默认）或 `sparkline`（折线）；折线只连接有值样本、缺数据处断开，保留悬停提示与无障碍摘要。
-- **观测站（`/observatory`）**：只读页面，将多节点 × 多探测任务整理为延迟矩阵、可用性条带与最近持续 ≥ 5 分钟的离线事件；支持 `1h / 6h / 24h / 7d` 时间范围、搜索、分组筛选、仅看异常与排序，按节点按需查询、失败仅标记该行、不新增轮询；入口位于首页浮动控件「多机对比」旁。
-- **首页搜索快捷键**：按 `/` 聚焦搜索框并全选，`Esc` 清空并失焦；输入框、模态框与输入法组合输入时不会抢键。
-- **兼容性**：无后端 / API 变更、无新增依赖、无新增常驻轮询；新设置缺省即默认值，备份导入忽略未知键，切回 `classic` / `bars` 即可恢复旧外观；减弱动效下遵循 `prefers-reduced-motion`，旧存储键与清理逻辑不变。
+- **自动识别**：节点 agent 以 `--disable-web-ssh` 启动（安装时勾选「取消远程控制」）时，主题会识别其返回的 `Remote control is disabled.`，按节点记录并持久化（6 小时自动过期，正常返回即清除）。
+- **精准降级**：被判定禁用的节点自动从「解锁 / IP 纯净度 / 去程 / 原生回程」的自动探测目标与面板候选列表中排除，**其余节点照常探测**，无需关闭自动探测总开关；服务端不支持 `/api/admin/task/exec`（404/405）时整轮跳过，手动检测仍可触发。
+- **不误判**：节点离线回包 `Client offline!` 不会被当作「已禁用」，也不会清除已有标记；全部目标因禁用而失败的一轮记为「已跳过」，不产生失败告警。
+- **提示条与清理**：设置页「探针运营中心」上方显示受影响节点（按节点名列出，可单独清除标记）与替代方案；新增「清理失效节点数据」按钮，清理已删除节点遗留的探测结果（需二次确认，节点列表未加载完成时不会出现）。
+- **零能力声明依赖**：不依赖 agent 上报的 capabilities（禁用后仍会声称支持 exec），只看真实执行结果；非 JSON 的 HTTP 403 会明确提示可能被反代 / WAF 拦截。
 
-### 视图与外观定制
-- **四档节点视图**：桌面端支持 **大卡片 / 小卡片 / 迷你卡片 / 列表** 四档切换，移动端支持 **大卡片 / 小卡片 / 迷你卡片**，管理员可分别设定默认档位。
-- **外观与背景系统**：支持浅色 / 深色 / 跟随系统与深色深度调节；支持桌面与移动端独立背景图、桌面视频背景（支持浅/深色双视频）、桌面节点地图背景、卡片毛玻璃透明度与 6 种环境动效（樱花、细雨、缓雪、秋叶、彩纸、烟花）。
-- **站点规范与 PWA**：遵循 Komari 标题/描述占位约定，后台「站点标题」「站点描述」直接生效；提供完整的 favicon、PWA 图标与独立站点页脚。
+### 探针能力总览
 
-### 首页巡检与节点展示
-- **总览与评级**：支持顶部节点总览与自定义文字评级（流量、带宽、资产），支持定时自动隐藏顶部信息。
-- **节点地图流动可视化**：桌面节点地图支持常驻拓扑底网、按实时流量加权的双色光流粒子与落点涟漪，悬停地区节点弹出毛玻璃详情浮卡并支持点击联动地区筛选。
-- **分组、地区与排序**：根据后端配置生成分组与地区筛选栏，桌面端支持登录管理员长按拖拽或 `Alt + ←/→` 键盘调整分组/地区顺序；内置多字段排序与节点隐藏。
-- **「需要关注」零占高告警与状态微闪**：基于 CPU/内存/磁盘、剩余流量与到期时间的滞回防抖顶边告警书签（不因多网丢包触发满屏黄框，离线自动过滤实时残影），搭配上线/离线/告警一次性边缘微闪、离线节点「最后在线」时间与四档结构化骨架屏。
-- **单 / 多线路延迟检测**：支持为首页节点绑定单线路或多线路 Ping 任务（多线路采用「线路名 → 延迟图形 → 延迟数值 → 丢包图形 → 丢包数值」5 列单行工整对齐，单线路自动标注探测点名称）；支持为未绑定节点按需开启模拟延迟兜底，设置页支持节点绑定列表展开/收缩。
-- **IP 纯净度评分 & 多库 IP 类型（IPv4 + IPv6 双栈，零插件）**：参考 `ip.net.coffee` / `ipsuper.com` / `ipfinal.com` 体系，通过 Komari 原生远程执行免 Key 并发查询 `ipapi`、`IPinfo`、`IP2Location`、`ProxyCheck`（并支持管理员在设置页临时填写免费 Key 启用 `AbuseIPDB`、`ipregistry`；Key 仅保存在当前页面内存中，点击检测时会随远程命令下发到所选节点，请使用可撤销、限额的专用 Key），纯净度评分与机房/广播属性解耦、不暴露真实 IP；卡片 `V4` / `V6` 药丸升级为着色评分徽标，悬停弹出毛玻璃报告卡，展示多库 IP 类型（使用/公司类型）与风控对照表、6 项风险体检与场景适配度。
-- **IP 解锁胶囊（零插件开箱即用）**：以简洁胶囊（`● YT` `● NF` `● D+` `● GPT` `● TT` `● PV`，已解锁淡绿、未解锁淡红，支持扩展 `CL / GM / SP / RD / BILI`）在大卡、小卡、迷你卡、列表视图与实例详情页展示解锁状态；支持在主题管理页通过 **Komari 原生远程执行（纯 `curl` 并发探测，支持 2FA）一键检测**、**按节点手动点选**、节点 `tags` 中 `unlock:` 声明，以及兼容外置 `UnlockTest` 插件快照。
-- **三网回程检测（零插件、支持多系统与 Alpine）**：主题内置纯 POSIX `sh` 路由追踪引擎，通过 Komari 原生远程执行在 Debian / Ubuntu / CentOS / Rocky / Arch / **Alpine（BusyBox `ash`）** 等多系统节点一键或按节点手动探测北京 / 上海 / 广东三网回程（按 `nexttrace → traceroute → mtr → tracepath → ping` 自动降级，并结合 Cymru DNS 与骨干网段识别 ASN），无需安装第三方插件或 `systemd` 助手；同时保留外置 `Transit Route Probe` 插件兼容。
-- **大陆 VPS 智能槽位替换**：针对无回程和无解锁的中国大陆节点，国内外混排视图下自动在对应槽位展示等高的硬件规格胶囊（核数 / 内存 / 磁盘 / 虚拟化）与环境属性胶囊（`● 中国大陆` / CPU / 架构 / 内核），零空洞且同排卡片严丝合缝对齐。
-- **精细卡片信息与自愈体验**：支持按服务器自定义每月流量重置日、今日流量峰值悬浮窗、TCP/UDP 连接数、商家直达链接与图标，以及覆盖升级主题后的动态模块加载失败自动恢复。
+- **IP 解锁胶囊**：`● YT` `● NF` `● D+` `● GPT` `● TT` `● PV`（及扩展 `CL / GM / SP / RD / BILI`），支持原生远程执行一键检测（含 IPv4/IPv6 双栈、2FA）、按节点手动点选、节点 `tags` 的 `unlock:` 声明，以及兼容外置 `UnlockTest` 插件快照。
+- **IP 纯净度评分 & 多库 IP 类型**：IPv4 + IPv6 双栈，通过原生远程执行免 Key 查询 `ipapi`、`IPinfo`、`IP2Location`、`ProxyCheck`（可在设置页临时填免费 Key 启用 `AbuseIPDB`、`ipregistry`，Key 仅存当前页面内存、随检测下发所选节点，建议用可撤销的专用 Key）；评分与机房/广播属性解耦、不暴露真实 IP，卡片 `V4` / `V6` 徽标着色并支持悬停毛玻璃报告。
+- **三网回程检测**：内置纯 POSIX `sh` 路由追踪引擎，支持 Debian / Ubuntu / CentOS / Rocky / Arch / Alpine（BusyBox `ash`）等，按 `nexttrace → traceroute → mtr → tracepath → ping` 自动降级，并结合 Cymru DNS 与骨干网段识别 ASN；也兼容外部 `Transit Route Probe` 插件（优先走插件队列）。
+- **去程检测**：指定 1 台或多台大陆 VPS 作为探测源，追踪到其它节点的去程骨干与延迟；支持多源标签与结果对比。
+- **探针运营中心**：汇总回程、去程、解锁与 IP 纯净度探测的覆盖率、最近运行时间、数据新鲜度与自动补测状态；支持自动探测间隔 / 冷却时间 / 仅补缺失结果，只对在线节点运行，失败指数退避；展示待测过期数量、下次运行时间，可一键重测过期项并记录探测结果变化历史。
+
+### 首页、视图与外观
+
+- **四档节点视图**：桌面端大卡片 / 小卡片 / 迷你卡片 / 列表，移动端前三种；管理员可分别设定默认档位。
+- **外观与背景系统**：浅色 / 深色 / 跟随系统与深色深度调节；桌面 / 移动端独立背景图、桌面视频背景、节点地图背景、卡片毛玻璃与 6 种环境动效（樱花、细雨、缓雪、秋叶、彩纸、烟花）。
+- **轻玻璃材质**：`classic`（默认，与旧版逐像素一致）/ `frost` / `tint` / `contrast` 四档卡片表面预设；微面板与离线降饱和仅在非经典材质生效。
+- **首页巡检**：顶部节点总览与自定义文字评级、定时自动隐藏；分组 / 地区筛选栏支持长按拖拽或 `Alt + ←/→` 排序；多字段排序与节点隐藏；「需要关注」顶边告警（滞回防抖）、状态微闪与四档骨架屏；支持 `/` 搜索快捷键。
+- **单 / 多线路延迟**：为首页节点绑定单线路或多线路 Ping 任务，多线路图表可选 `bars` 或 `sparkline`；未绑定节点可按需开启模拟延迟兜底。
+- **节点地图**：常驻拓扑底网、实时流量加权双色光流与落点涟漪，悬停详情卡并联动地区筛选。
+- **大陆 VPS 智能槽位替换**：无回程 / 无解锁的大陆节点自动在对应槽位展示等高的硬件规格与环境属性胶囊，保持卡片对齐。
+- **精细信息**：自定义每月流量重置日、今日流量峰值悬浮窗、TCP/UDP 连接数、商家直达链接与图标，以及主题升级后模块加载失败的自动恢复。
+- **观测站（`/observatory`）**：只读多节点 × 多任务延迟矩阵、可用性条带与最近离线事件；支持 `1h / 6h / 24h / 7d`、搜索、分组筛选、仅看异常与排序，按需查询、不新增轮询。
+- **PWA 与站点规范**：遵循 Komari 标题 / 描述占位约定，完整 favicon、PWA 图标与独立页脚。
 
 ### 独立页面与实例详情
-- **实例详情（`/instance/:uuid`）**：基于 uPlot 的高性能 Ping 与负载历史图表（支持断点连线、手动刷新与多时间范围）；新增 GPU 使用率、显卡温度、系统温度与 Agent 节点消息展示；关闭历史记录时给出明确提示。
-- **今日流量（`/traffic`）**：汇总全站当日上/下行总流量、峰值时刻与各节点速率趋势图。
-- **资产统计（`/assets`）**：汇总服务器费用、按账单周期折算的剩余价值、收购溢价与多币种汇率换算（支持自定义汇率 API），可控制是否向未登录访客展示费用。
-- **主题管理（`/settings`）**：已在 `komari-theme.json` 中声明 `configuration`（redirect），Komari 服务端 > 1.2.0 可直接从后台「主题」菜单进入；同时兼容旧入口 `/?view=theme-manage`。
-- **探针运营中心**：在主题设置页统一汇总回程、去程、解锁与 IP 纯净度探测的结果覆盖率、最近运行时间、数据新鲜度与自动补测状态；展示待测过期/缺失数量、下次自动运行时间和失败退避，可一键重测过期项，并记录探测结果变化历史。去程、解锁、IP 纯净度与回程均可配置自动探测间隔、冷却时间和「仅补缺失结果」，只对在线节点运行，失败指数退避重试。
-- **事件与告警中心**：应用打开期间（切换页面不会中断）按实时指标生成离线、CPU、内存、磁盘、流量、到期与上报停滞事件，并新增探测变化与探测失败事件；支持活动/已恢复时间线、逐条确认、全部确认、清除已恢复事件、提示音、免打扰时段和浏览器桌面通知。告警阈值支持全局值、节点/分组级覆盖、滞回宽度、上报停滞分钟数与维护节点名单。事件记录保存在当前浏览器，清除站点数据后会丢失。
-- **配置备份、预设与模块重置**：支持导出/导入主题设置 JSON（导入前差异预览、合并导入或完整替换）、保存浏览器本地预设，以及按「外观与背景 / 首页、卡片与 Ping / 费用、资产与流量重置 / 探针配置与探测结果」模块恢复默认值。
+
+- **实例详情（`/instance/:uuid`）**：基于 uPlot 的 Ping 与负载历史（断点连线、手动刷新、多时间范围），GPU 使用率、显卡/系统温度与节点消息；关闭历史记录时有明确提示。
+- **今日流量（`/traffic`）**：全站当日上 / 下行汇总、峰值时刻与各节点速率趋势；速率采样上限 48 点，峰值时刻精度约 20~30 分钟（见 v1.2.3）。
+- **资产统计（`/assets`）**：服务器费用、剩余价值折算、收购溢价与多币种汇率换算（支持自定义汇率 API），可控制是否向访客展示。
+- **主题管理（`/settings`）**：`komari-theme.json` 声明 `configuration`（redirect）；兼容旧入口 `/?view=theme-manage`。
+- **事件与告警中心**：离线、CPU、内存、磁盘、流量、到期、上报停滞事件及探测变化 / 失败事件；活动/已恢复时间线、逐条/全部确认、提示音、免打扰与浏览器桌面通知；阈值支持全局与节点/分组级覆盖、滞回、维护名单。
+- **配置备份与模块重置**：导出/导入主题设置 JSON（差异预览、合并或替换）、浏览器本地预设，并按模块恢复默认值。
+
+---
+
+## 远程执行依赖与降级
+
+主题的监控展示、Ping 任务、历史图表、告警与资产统计**不依赖远程执行**；以下四项原生探测通过 Komari `POST /api/admin/task/exec` 在节点上运行脚本，受 agent 的 `--disable-web-ssh` 影响：
+
+| 功能 | 禁用远程控制后的表现 | 替代方案 |
+| --- | --- | --- |
+| IP 解锁胶囊 | 自动探测排除该节点，手动检测返回中文原因 | 节点 `tags` 写 `unlock:`；主题设置页按节点手动配置 |
+| 三网回程 | 原生检测不可用；插件模式按 helper 在线状态入队 | 安装 Transit Route Probe 插件 + 节点 helper（`transit-route-probe-helper.sh`，独立 systemd 进程，不走 agent exec）；或直接写 `transit-route:` 标签 |
+| 去程检测 | 不可用（节点从源/目标候选中排除） | 无 |
+| IP 纯净度 | 不可用（节点从候选与自动探测中排除） | 无；实例详情页的 `/api/public/ip-info/v1` 为服务端 API，仍可用 |
+
+说明：
+- 被禁用节点会在「探针运营中心」提示条中列出，6 小时后标记自动过期；恢复远程控制后点节点名清除标记，或对该节点做一次成功的 QuickProbe 即可自动恢复。
+- 历史结果（含已删除节点）可在「探针运营中心 → 清理失效节点数据」一键清理，减小 `/api/public` 体积。
+- 监控指标上报、`agent.ping` 多线路 Ping、流量/历史图表、资产与告警均不受 `--disable-web-ssh` 影响。
+
+---
+
+## 手动标签速查
+
+节点编辑页的 `tags` 字段可声明探测结果（多条用 `;` 分隔，主题会自动剥离后展示）：
+
+```text
+unlock:yt=US,nf=JP,dp=US,gpt=US,tt=US,pv=US@1764050000
+transit-route:ct=4809.4837,cu=10099.4837,cm=58453@1730000000
+```
+
+- `unlock:`：`@` 后为 Unix 秒级时间戳；也接受简写 `unlock:yt,nf,d+,gpt,tt,pv`，`!` 前缀表示受限；优先级为 **主题设置保存的结果（检测/手动）> 节点标签 > 外置插件快照**。
+- `transit-route:`：`ct / cu / cm` 为电信 / 联通 / 移动，点号分隔回程经过的 ASN（不含 `AS`）；与主题保存的结果按 `measuredAt` 取较新者。
 
 ---
 
 ## 安装与使用
 
-1. 前往 [Releases](https://github.com/kaomu/komari-theme-luminapp/releases) 下载最新的主题压缩包 `Komari-Theme-LuminaPP-vX.Y.Z.zip`。
-2. 登录 Komari 管理后台，进入 **主题管理** 上传该 ZIP 包并启用 **Komari-Theme-LuminaPP**。
-3. 进入后台「主题设置」（或直接访问站点 `/settings`）按需配置外观、卡片显示项、延迟检测、资产统计与扩展功能。
+1. 前往 [Releases](https://github.com/kkj22882/komari-theme-luminapp/releases) 下载最新的 `Komari-Theme-LuminaPP-vX.Y.Z.zip`。
+2. 登录 Komari 管理后台 → 主题管理 → 上传 ZIP 并启用 **Komari-Theme-LuminaPP**。
+3. 进入后台「主题设置」（或访问 `/settings`）配置外观、卡片显示、延迟检测、资产统计与扩展探测。
+
+> 原生探测需要节点 agent 允许远程执行（不要加 `--disable-web-ssh`，或勾选安装页的「取消远程控制」）。若节点侧禁用了远程控制，主题会自动按上表降级，不会影响监控主体。
 
 ---
 
 ## 可选伴生插件联动
 
-主题原生支持以下 Komari 伴生插件；**所有插件均为可选扩展**，未安装或未启用时对应模块自动隐藏，不影响主题核心功能：
+所有插件均为可选；未安装或未启用时对应模块自动隐藏，不影响核心功能：
 
 | 插件 / 接口 | API 前缀 | 功能说明 |
 | --- | --- | --- |
-| **Transit Route Probe（可选增强）** | `/api/transit-route-probe/v1` | 主题已内置纯 POSIX `sh` 原生回程检测（支持多系统与 Alpine，无需插件与助手）；若额外安装了该伴生插件，管理页也支持按需切换回插件队列 |
-| **UnlockTest（可选增强）** | `/api/plugin/unlock-test` | 主题已内置原生远程检测、手动配置与 `unlock:` 标签支持；若额外安装了 `Komari-Plugin-UnlockTest`，也会自动兼容其只读快照作为兜底数据源 |
-| **IP 信息检测** | `/api/public/ip-info/v1` | 在实例详情页展示地理位置、ASN/运营商、原生/广播/任播 IP 分类、纯净度/风险评分与全球延迟，管理员支持手动强制刷新 |
+| **Transit Route Probe** | `/api/transit-route-probe/v1` | 可选的外置回程探测队列；主题在已安装时优先走插件（自动探测只对 helper 在线节点入队），未安装时使用内置原生检测 |
+| **UnlockTest** | `/api/plugin/unlock-test` | 可选的外置解锁检测插件；仅兼容其只读快照作为兜底数据源（插件本身同样经 agent 远程执行，禁用后亦不可用） |
+| **IP 信息检测** | `/api/public/ip-info/v1` | 实例详情页展示地理位置、ASN/运营商、原生/广播/任播分类、纯净度/风险评分与全球延迟，管理员可手动强制刷新 |
+
+---
+
+## 常见问题
+
+**Q：解锁 / 纯净度 / 去程 / 回程检测失败或数据不更新？**
+1. 到「探针运营中心」查看提示条：若显示「N 台节点已禁用远程执行」，说明这些节点 agent 带 `--disable-web-ssh`，属预期降级；其余节点应正常。
+2. 若提示 `/api/admin/task/exec` 返回 **HTTP 403 且为 HTML 页面**，通常是反向代理 / WAF（如 SamWaf）把命令请求体当成命令注入拦截了，需在 WAF 给该站点加 `/api/admin/task/exec` 的 URL 白名单；主题新版会直接给出该提示。
+3. 自动探测由浏览器驱动：需要**管理员已登录且标签页处于前台**（主题设置里对应开关打开），或手动点击「重测过期项 / 立即检测」。检查浏览器 `localStorage` 中是否残留旧的禁用标记（提示条可清除，6 小时也会自动过期）。
+4. 查看 `POST /api/admin/task/exec` 是否要求两步验证（2FA）——面板会提示输入 6 位验证码。
+
+**Q：后台仪表盘（尤其「24 小时流量」）加载很慢？**
+- 这是 Komari 1.7.x 管理端仪表盘的单次全量 `public:queryMetrics`（9 个指标 × 全节点 × 24h，其中 `ping.latency_ms` 可能占大部分耗时）导致，属于上游查询设计问题，与主题无关。
+- 数据侧可减少 `ping_tasks` 数量（尤其不再使用的任务）来按比例降低耗时；主题自身的「今日流量」查询已通过 `max_points` 上限优化（v1.2.3）。
+
+**Q：主题升级后页面白屏 / 模块加载失败？**
+- 刷新页面通常可恢复；仍失败时重新上传最新 ZIP 并清除站点缓存。主题自带模块加载失败的自动恢复逻辑。
+
+**Q：如何确认已安装版本？**
+- Komari 后台主题管理查看版本，或核对部署目录 `komari-theme.json` 的 `version`。
 
 ---
 
@@ -136,15 +203,15 @@
 
 ## 自定义视频背景
 
-桌面端可在主题管理中将背景类型切换为 **视频**（支持浅色/深色分别指定视频地址）。主题内置一个静音 H.264 循环测试视频，默认站内路径为：
+桌面端可在主题管理中将背景类型切换为 **视频**（支持浅色 / 深色分别指定地址）。内置一个静音 H.264 循环测试视频：
 
 ```text
 /assets/LanternRivers_1080p15fps2Mbps3s.mp4
 ```
 
-使用自己的视频时，推荐使用 **MP4（H.264、无音轨、短循环）** 或浏览器兼容的 WebM。
+使用自己的视频时，推荐 **MP4（H.264、无音轨、短循环）** 或浏览器兼容的 WebM。
 
-> 视频仅在宽屏、非触摸主设备且用户未启用“减少动态效果”或省流量模式时加载；其他情况自动回退为已配置的背景图。
+> 视频仅在宽屏、非触摸主设备且用户未启用「减少动态效果」或省流量模式时加载；其他情况自动回退为已配置的背景图。
 
 ### 方式一：VPS 上传自定义视频
 
@@ -154,15 +221,15 @@ Komari 常见安装目录下，主题视频资源位置为：
 /komari/data/theme/LuminaPP/dist/assets
 ```
 
-自定义视频文件名请勿与内置测试视频同名（下面以 `my-background.mp4` 为例）：
+自定义视频文件名请勿与内置测试视频同名（以 `my-background.mp4` 为例）：
 
-1. 先把视频上传到 `/komari` 作为长期备份（在本地电脑执行，将 `VPS_IP` 替换为服务器地址）：
+1. 先把视频上传到 `/komari` 作为长期备份（本地执行，`VPS_IP` 替换为服务器地址）：
 
    ```bash
    scp ./background.mp4 root@VPS_IP:/komari/my-background.mp4
    ```
 
-2. 登录 VPS，将备份视频复制到主题资源目录：
+2. 登录 VPS，复制到主题资源目录：
 
    ```bash
    ssh root@VPS_IP
@@ -170,13 +237,13 @@ Komari 常见安装目录下，主题视频资源位置为：
    chmod 644 /komari/data/theme/LuminaPP/dist/assets/my-background.mp4
    ```
 
-3. 在主题管理中启用自定义背景并选择 **视频**，将视频地址改为 `/assets/my-background.mp4`，保存后刷新页面。
+3. 在主题管理中启用自定义背景并选择 **视频**，将地址改为 `/assets/my-background.mp4`，保存后刷新。
 
-> 更新或重新安装主题后会覆盖 `dist/assets/`。保留 `/komari/my-background.mp4` 备份后，升级完成只需重新执行第 2 步的两条命令即可恢复。
+> 更新或重装主题会覆盖 `dist/assets/`，保留 `/komari/my-background.mp4` 备份后只需重复第 2 步。
 
 ### 方式二：自行构建打包
 
-将视频以独立文件名放入 `public/assets/`（例如 `public/assets/my-background.mp4`），执行 `npm run package` 后会自动打入主题 ZIP 包，随后在主题管理中填写 `/assets/my-background.mp4` 即可。
+将视频以独立文件名放入 `public/assets/`（如 `public/assets/my-background.mp4`），执行 `npm run package` 自动打入主题 ZIP，随后在主题管理填写 `/assets/my-background.mp4`。
 
 ---
 
@@ -184,7 +251,7 @@ Komari 常见安装目录下，主题视频资源位置为：
 
 ### 环境要求
 
-- **Node.js**：`>= 20.19`（推荐 Node.js 22 LTS，与 CI 环境一致）
+- **Node.js**：`>= 20.19`（推荐 Node.js 22 LTS，与 CI 一致）
 - **npm**：`>= 10`
 
 ### 常用命令
@@ -194,22 +261,20 @@ npm install         # 安装依赖
 npm run dev         # 启动 Vite 开发服务器
 npm run lint        # ESLint 代码检查
 npm run typecheck   # TypeScript 类型检查（tsc -b）
-npm run test        # 运行 Vitest 单元测试
+npm run test        # 运行 Vitest 单元测试（95 文件 / 690 用例）
 npm run test:watch  # 监听模式运行单元测试
 npm run build       # 类型检查 + Vite 生产构建
 npm run package     # 构建并生成 preview.png 与 Komari-Theme-LuminaPP-vX.Y.Z.zip
-npm run release     # 校验版本号对齐 + 完整构建打包（供本地/CI 发布使用）
+npm run release     # 校验版本号对齐 + 完整构建打包（供本地 / CI 发布使用）
 ```
 
 ### 本地 UI 审查（无需 Komari 后端）
-
-无需连接真实 Komari 后端即可预览完整数据界面：
 
 ```bash
 npm run dev -- --host 0.0.0.0
 ```
 
-在开发地址后追加 `?mock=1` 即可启用本地模拟数据（覆盖正常、高负载、临期、离线、多地区与多币种节点）。该模式仅在 Vite 开发环境生效，生产构建不包含测试数据；移除查询参数即可恢复真实接口。
+开发地址后追加 `?mock=1` 启用本地模拟数据（覆盖正常、高负载、临期、离线、多地区与多币种节点），仅 Vite 开发环境生效；移除参数恢复真实接口。
 
 ### 项目结构
 
@@ -218,12 +283,12 @@ npm run dev -- --host 0.0.0.0
 ├── src/
 │   ├── components/     # 业务与通用组件（instance / node / shell / theme / traffic / ui）
 │   ├── dev/            # 本地开发 Mock API（?mock=1）
-│   ├── hooks/          # 自定义 React Hooks
+│   ├── hooks/          # 自定义 React Hooks（含远程执行可用性订阅）
 │   ├── pages/          # 路由页面（Home / Instance / Traffic / Observatory / Assets / ThemeManage / NotFound）
-│   ├── services/       # Komari API、RPC2、WebSocket 与伴生插件客户端
+│   ├── services/       # Komari API、RPC2、WebSocket、远程执行封装与伴生插件客户端
 │   ├── styles/         # 样式文件与设计 Token
 │   ├── types/          # Zod Schema 与 TypeScript 类型定义
-│   ├── utils/          # 格式化、计费、排序、路由解析等纯函数工具
+│   ├── utils/          # 格式化、计费、排序、路由 / 解锁 / 标签解析等纯函数
 │   ├── App.tsx         # 应用根组件
 │   ├── router.tsx      # 路由表
 │   └── main.tsx        # 应用入口
@@ -231,7 +296,7 @@ npm run dev -- --host 0.0.0.0
 ├── docs/images/        # README 预览截图与 preview.png 源文件
 ├── scripts/            # 预览图同步、ZIP 打包与版本发布校验脚本
 ├── .github/
-│   ├── workflows/      # GitHub Actions 自动构建与发布工作流
+│   ├── workflows/      # GitHub Actions：PR 校验 + tag 发布
 │   └── release-notes/  # 各版本 Release Notes（vX.Y.Z.md）
 ├── komari-theme.json   # Komari 主题清单与后台设置入口配置
 ├── index.html          # HTML 模板与首屏外观/背景预注入脚本
@@ -241,34 +306,43 @@ npm run dev -- --host 0.0.0.0
 └── eslint.config.js    # ESLint 配置
 ```
 
-### 发布流程
+---
 
-推送 `vX.Y.Z` Tag 时，GitHub Actions（`.github/workflows/build-package.yml`）会自动执行 `lint`、`test` 与 `npm run release`，并发布 GitHub Release。发版前请确保：
+## 发版流程
 
-1. `package.json` 与 `komari-theme.json` 中的 `version` 一致，且与目标 Tag（`vX.Y.Z`）匹配。
-2. 已新增对应的 `.github/release-notes/vX.Y.Z.md` 发布说明文件。
+`.github/workflows/build-package.yml` 在 **Pull Request** 时运行 `lint`、`test` 与打包校验（不发布）；推送 `vX.Y.Z` tag 时额外发布 GitHub Release。发版前请确保：
+
+1. `package.json`、`komari-theme.json` 与 `package-lock.json` 中的 `version` 一致，且与目标 tag（`vX.Y.Z`）匹配；
+2. 已新增对应的 `.github/release-notes/vX.Y.Z.md`（缺失会导致 tag 工作流失败）。
+
+推荐流程：功能分支开 PR → CI 全绿 → 合并 `main` → 在 `main` 打 tag 推送触发 Release。
 
 ---
 
-## 致谢
+## 更新日志
+
+完整变更见 [Release Notes](https://github.com/kkj22882/komari-theme-luminapp/releases) 与 `.github/release-notes/`。
+
+- **v1.2.3（优化）**：今日流量查询减负——上下行速率采样上限 48 点（峰值数值不变，峰值时刻精度约 20~30 分钟），35 节点查询约 3.4s → 2.2s、响应约 952KB → 228KB。
+- **v1.2.2（修复 / 增强）**：节点禁用远程控制（`--disable-web-ssh`）时自动降级与提示；WAF 非 JSON 403 可读提示；回程插件按 helper roster 过滤入队；「清理失效节点数据」按钮（hydrated 防护 + 二次确认）；PR CI 门禁。
+- **v1.2.1**：三网回程保留重复 ASN 与多跳路径；仅在真正抵达目标时接受结果。
+- **v1.2.0**：轻玻璃材质、多线路图表风格、观测站、首页搜索快捷键。
+
+---
+
+## 致谢与参考
 
 - 特别感谢 [stqfdyr/komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina) 开源原版 Lumina 主题。
-- 特别感谢 [Montia37/komari-theme-purcarte](https://github.com/Montia37/komari-theme-purcarte) 提供视频背景的设计思路与内置测试视频素材。
-- 感谢 Komari 官方主题、Mochi 等社区项目为 Komari 生态提供的设计与实现灵感。
-
-## 参考
-
-- [Komari](https://github.com/komari-monitor/komari)
-- [komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina)
-- [komari-theme-purcarte](https://github.com/Montia37/komari-theme-purcarte)
-- [Komari 主题开发文档](https://komari-document.pages.dev/)
+- 特别感谢 [Montia37/komari-theme-purcarte](https://github.com/Montia37/komari-theme-purcarte) 提供视频背景思路与内置测试视频素材。
+- 感谢 Komari 官方主题、Mochi 等社区项目提供的设计与实现灵感。
+- [Komari](https://github.com/komari-monitor/komari) · [Komari 主题开发文档](https://komari-document.pages.dev/) · [komari-theme-Lumina](https://github.com/stqfdyr/komari-theme-Lumina) · [komari-theme-purcarte](https://github.com/Montia37/komari-theme-purcarte)
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=kaomu%2Fkomari-theme-luminapp&type=timeline&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=kkj22882%2Fkomari-theme-luminapp&type=timeline&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=kaomu/komari-theme-luminapp&type=timeline&theme=dark&legend=bottom-right" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=kaomu/komari-theme-luminapp&type=timeline&legend=bottom-right" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=kaomu/komari-theme-luminapp&type=timeline&legend=bottom-right" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=kkj22882/komari-theme-luminapp&type=timeline&theme=dark&legend=bottom-right" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=kkj22882/komari-theme-luminapp&type=timeline&legend=bottom-right" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=kkj22882/komari-theme-luminapp&type=timeline&legend=bottom-right" />
  </picture>
 </a>
