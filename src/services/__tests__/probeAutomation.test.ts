@@ -341,4 +341,28 @@ describe("probe automation scheduling", () => {
     expect(Object.keys(patch.outboundRouteResults.a ?? {})).toEqual(["b"]);
     expect(automation.countStaleProbeResults({ ...raw, ...patch }, known).total).toBe(0);
   });
+
+  it("returns a Chinese 2FA prompt when task exec rejects without a code", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ status: "error", message: "2FA code is required" }),
+      } as unknown as Response),
+    );
+    const automation = await import("@/services/probeAutomation");
+    const outcome = await automation.runProbeKind("unlock", {
+      settings: normalizeThemeSettings({}),
+      nodes: [makeNodes()[0]!],
+      metrics: { s: { online: true } } as unknown as Record<string, NodeMetrics>,
+      queryClient: {} as never,
+      mode: "manual",
+      staleOnly: true,
+    });
+    expect(outcome).toMatchObject({ ok: false, twoFactorRequired: true });
+    expect(outcome.error).toContain("2FA");
+    expect(outcome.error).toContain("动态验证码");
+  });
 });

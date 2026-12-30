@@ -364,12 +364,12 @@ function isTwoFactorError(cause: unknown): boolean {
   );
 }
 
-function twoFactorOutcome(cause: unknown): ProbeRunOutcome {
+function twoFactorOutcome(): ProbeRunOutcome {
   return {
     ok: false,
     updatedCount: 0,
     twoFactorRequired: true,
-    error: describeError(cause) || "后台开启了 2FA，自动探测已跳过。",
+    error: "后台开启了 2FA，请输入 6 位动态验证码后重试",
   };
 }
 
@@ -435,7 +435,7 @@ async function runUnlock(ctx: ProbeRunContext, now: number): Promise<ProbeRunOut
       error: detail ? `本轮没有节点返回有效结果：${detail}` : "本轮没有节点返回有效结果（可能全部离线或命令超时）",
     };
   } catch (cause) {
-    if (isTwoFactorError(cause)) return twoFactorOutcome(cause);
+    if (isTwoFactorError(cause)) return twoFactorOutcome();
     return { ok: false, updatedCount: 0, error: describeError(cause) };
   }
 }
@@ -486,7 +486,7 @@ async function runIpPurity(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
       error: detail ? `本轮没有节点返回有效纯净度结果：${detail}` : "本轮没有节点返回有效纯净度结果（可能全部离线或命令超时）",
     };
   } catch (cause) {
-    if (isTwoFactorError(cause)) return twoFactorOutcome(cause);
+    if (isTwoFactorError(cause)) return twoFactorOutcome();
     return { ok: false, updatedCount: 0, error: describeError(cause) };
   }
 }
@@ -557,7 +557,7 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
   const errors: string[] = [];
   let updatedTotal = 0;
   let latestMeasuredAt = 0;
-  let twoFactor: unknown = null;
+  let twoFactor = false;
   let execDisabledSources = 0;
 
   for (const { source, targets } of plan) {
@@ -592,7 +592,7 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
       }
     } catch (cause) {
       if (isTwoFactorError(cause)) {
-        twoFactor = cause;
+        twoFactor = true;
         break;
       }
       errors.push(`${label}：${describeError(cause)}`);
@@ -622,7 +622,7 @@ async function runOutbound(ctx: ProbeRunContext, now: number): Promise<ProbeRunO
       ok: false,
       updatedCount: updatedTotal,
       twoFactorRequired: true,
-      error: describeError(twoFactor) || "后台开启了 2FA，自动探测已跳过。",
+      error: "后台开启了 2FA，请输入 6 位动态验证码后重试",
     };
   }
   if (updatedTotal === 0) {
