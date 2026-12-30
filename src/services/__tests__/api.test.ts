@@ -328,7 +328,7 @@ describe("metric boundary repair in the API adapter", () => {
     );
   });
 
-  it("uses a small point budget for traffic totals while preserving rate chart detail", async () => {
+  it("caps both traffic totals and rate peak sampling to keep today traffic queries light", async () => {
     rpcCallMock.mockResolvedValue({ start: START, end: END, series: [] });
 
     await getTodayTrafficMetrics(
@@ -340,12 +340,12 @@ describe("metric boundary repair in the API adapter", () => {
     expect(rpcCallMock).toHaveBeenCalledWith(
       "public:queryMetrics",
       expect.objectContaining({
-        max_points: 144,
+        max_points: 48,
         max_points_by_metric: {
           "traffic.up": 12,
           "traffic.down": 12,
-          "net.out.rate": 144,
-          "net.in.rate": 144,
+          "net.out.rate": 48,
+          "net.in.rate": 48,
         },
       }),
       expect.anything(),
