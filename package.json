@@ -13,6 +13,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "package": "npm run build && node scripts/make-preview.mjs && node scripts/package-zip.mjs",
+    "stamp:dev": "node scripts/stamp-dev-version.mjs",
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",

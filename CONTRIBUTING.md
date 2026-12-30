@@ -14,7 +14,7 @@
 
 1. 从 `develop` 创建功能或修复分支（如 `fix/probe-2fa`）。
 2. 在分支上修改代码、补测试；推送到远端后由 CI 跑 `lint` / `test` / 打包校验。
-3. 需要真机验证时，用该分支构建主题包在测试环境或本地验证（**不要直接部署到生产**）。
+3. 需要真机验证或修复上线时，用分支构建 **dev 版本** 主题包（版本号自动为 `<当前版本>-dev.<短sha>`，本地可用 `npm run stamp:dev && npm run release`，或下载 Actions artifact）部署；**修复版本可以直接部署到线上，但不要打 tag、不要发 GitHub Release**。部署前仍须备份原主题目录。
 4. PR 合入 `develop`；多个修复先在 `develop` 上累积，**不在每次提交时改版本号、不加 release note**。
 5. 准备发版时统一做：
    - 确认 `develop` CI 通过且没有未完成的高优先级问题；
@@ -22,6 +22,12 @@
    - 新增 `.github/release-notes/vX.Y.Z.md`；
    - 合入 `main`，在 `main` 打 `vX.Y.Z` tag 并推送，等待 Release 工作流完成；
    - 需要上线时再按部署流程备份并覆盖主题目录。
+
+## 修复版本部署（不发 Release）
+
+- 用于线上验证/紧急修复：从 `develop` 或 `fix/*` 构建 dev 包（版本形如 `1.2.4-dev.20dcc92`），备份 `theme/LuminaPP` 后覆盖部署即可。
+- 不打 `vX.Y.Z` tag、不创建 GitHub Release、不在 `main` 上改动版本号；正式版本仍按下面的节奏批量发布。
+- 部署后 `komari-theme.json` 的 `version` 会显示带 `-dev.<sha>` 后缀，属预期；正式发版时会改回 `vX.Y.Z`。
 
 ## 发版节奏
 
