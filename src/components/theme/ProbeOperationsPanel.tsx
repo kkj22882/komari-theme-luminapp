@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, CheckCircle2, Clock3, RefreshCw, Trash2 } from
 import { useQueryClient } from "@tanstack/react-query";
 import { InstancePanel } from "@/components/instance/InstancePanel";
 import { useMinuteClock } from "@/hooks/useClock";
-import { useAllNodeMeta, useAllNodeMetrics } from "@/hooks/useNode";
+import { useAllNodeMeta, useAllNodeMetrics, useNodeStoreStatus } from "@/hooks/useNode";
 import {
   PROBE_RUN_KIND_LABELS,
   useProbeRunner,
@@ -318,12 +318,18 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
   const [running, setRunning] = useState<ProbeRunKind | "all" | null>(null);
   const queryClient = useQueryClient();
   const { data: publicConfig } = usePublicConfig();
+  const { hydrated: nodeStoreHydrated } = useNodeStoreStatus();
   const [cleaningStale, setCleaningStale] = useState(false);
+  const [confirmingCleanStale, setConfirmingCleanStale] = useState(false);
   const knownUuids = useMemo(() => new Set(allMeta.map((node) => node.uuid)), [allMeta]);
   const staleResultSummary = useMemo(
     () => countStaleProbeResults(settings, knownUuids),
     [settings, knownUuids],
   );
+  // 节点列表尚未 hydrated 时 allMeta 为空，knownUuids 也是空集合——
+  // 此时绝不能提供“清理”，否则会把全部节点的结果都当成失效数据删掉。
+  const canCleanStaleResults =
+    nodeStoreHydrated && knownUuids.size > 0 && staleResultSummary.total > 0;
   const [operationNote, setOperationNote] = useState<{
     tone: "ok" | "error" | "info";
     text: string;
@@ -460,6 +466,15 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
 
   const cleanStaleResults = async () => {
     if (cleaningStale || staleResultSummary.total === 0) return;
+    if (!nodeStoreHydrated || knownUuids.size === 0) {
+      setConfirmingCleanStale(false);
+      setOperationNote({
+        tone: "info",
+        text: "节点列表尚未加载完成，暂时无法判断哪些结果已失效，请稍后重试。",
+      });
+      return;
+    }
+    setConfirmingCleanStale(false);
     setCleaningStale(true);
     setOperationNote(null);
     try {
@@ -613,20 +628,42 @@ export function ProbeOperationsPanel({ nodeUuids }: { nodeUuids: readonly string
                 ? `一键重测过期项（${totalPending} 条在线目标）`
                 : "在线目标均无过期结果"}
           </button>
-          {staleResultSummary.total > 0 && (
-            <button
-              type="button"
-              onClick={() => void cleanStaleResults()}
-              disabled={cleaningStale || running !== null}
-              className="control-button inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-              title="删除已不在节点列表中的探测结果条目，减小 theme_settings 体积"
-            >
-              <Trash2 size={13} aria-hidden />
-              {cleaningStale
-                ? "正在清理…"
-                : `清理失效节点数据（${staleResultSummary.total} 条）`}
-            </button>
-          )}
+          {canCleanStaleResults &&
+            (confirmingCleanStale ? (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-[var(--status-warning)]">
+                  确认删除这 {staleResultSummary.total} 条已不在节点列表中的探测结果？
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void cleanStaleResults()}
+                  disabled={cleaningStale || running !== null}
+                  className="control-button inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Trash2 size={13} aria-hidden />
+                  {cleaningStale ? "正在清理…" : "确认清理"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingCleanStale(false)}
+                  disabled={cleaningStale}
+                  className="control-button inline-flex items-center px-3 py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  取消
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingCleanStale(true)}
+                disabled={cleaningStale || running !== null}
+                className="control-button inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                title="删除已不在节点列表中的探测结果条目，减小 theme_settings 体积"
+              >
+                <Trash2 size={13} aria-hidden />
+                清理失效节点数据（{staleResultSummary.total} 条）
+              </button>
+            ))}
           <span className="text-[11px] text-[var(--text-tertiary)]">
             仅重测结果缺失或超过对应间隔的在线节点；回程由首页自动补测。
           </span>
