@@ -264,4 +264,20 @@ describe("runKomariExecTask", () => {
     clearExecDisabledClients();
     expect(getKomariExecAvailability().disabledClients).toEqual({});
   });
+
+  it("explains a non-JSON 403 from a reverse proxy / WAF instead of a bare status code", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+      json: async () => {
+        throw new Error("not json");
+      },
+    } as unknown as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      runKomariExecTask(["node-a"], "curl -s http://1.1.1.1", { pollIntervalMs: 1 }),
+    ).rejects.toThrow("WAF");
+  });
 });

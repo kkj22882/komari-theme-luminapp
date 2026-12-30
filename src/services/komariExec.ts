@@ -503,6 +503,7 @@ export async function runKomariExecTask(
 
   let execStatus = 0;
   let execOk = false;
+  let execIsJson = false;
   let execBody: unknown = null;
   try {
     await fetchWithTimeout(
@@ -518,6 +519,7 @@ export async function runKomariExecTask(
       async (response) => {
         execStatus = response.status;
         execOk = response.ok;
+        execIsJson = isJsonContentType(response);
         execBody = await response.json().catch(() => null);
       },
     );
@@ -542,6 +544,13 @@ export async function runKomariExecTask(
     }
     if (execStatus === 401) {
       throw new Error("未登录管理员或登录已过期，请重新登录后再检测");
+    }
+    // 非 JSON 的 403 通常是反向代理/WAF 拦截了含脚本的命令体（如 SamWaf 返回的 HTML 拦截页），
+    // 请求并未到达 Komari；给出可操作的提示而不是裸 HTTP 状态码。
+    if (execStatus === 403 && !execIsJson) {
+      throw new Error(
+        "请求被反向代理或 WAF 拦截（HTTP 403，返回非 JSON 页面）：请检查 WAF 是否放行 /api/admin/task/exec",
+      );
     }
     if (execStatus === 404 || execStatus === 405) {
       const message = "当前 Komari 服务端不支持 /api/admin/task/exec 远程执行接口";
