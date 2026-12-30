@@ -205,28 +205,68 @@ function commitAvailability(next: KomariExecAvailability): void {
     );
   if (!changed) return;
   availabilityCache = next;
+  prunedView = null;
   persistAvailability(next);
   scheduleAvailabilityPruneTimer(next);
   notifyAvailabilityChange();
 }
 
+let prunedView: { source: KomariExecAvailability; view: KomariExecAvailability } | null = null;
+
 /**
- * 供 useSyncExternalStore 使用的不可变快照。
- * 这里只做内存内的静默过期裁剪（不写存储、不通知），真正的持久化清理由
- * `pruneExpiredExecAvailability()` 或到期定时器完成。
+ * 供 useSyncExternalStore 使用的不可变快照：对过期条目做只读裁剪，并缓存裁剪结果
+ * 保证同一份底层状态返回同一引用（满足 useSyncExternalStore 的稳定引用要求）。
+ * 这里不改写 `availabilityCache`——这样到期定时器调用 `pruneExpiredExecAvailability()`
+ * 时仍能检测到变化并 commit + notify，提示条会立即消失，而不是等下一次渲染。
  */
 export function getKomariExecAvailability(): KomariExecAvailability {
   const current = loadAvailability();
-  const { state, changed } = pruneAvailability(current);
-  if (changed) availabilityCache = state;
+  if (prunedView && prunedView.source === current) return prunedView.view;
+  const { state } = pruneAvailability(current);
+  prunedView = { source: current, view: state };
   return state;
 }
 
-/** 订阅远程执行可用性变化。 */
+let storageListenerAttached = false;
+
+function handleStorageEvent(event: StorageEvent): void {
+  if (event.key !== null && event.key !== EXEC_AVAILABILITY_STORAGE_KEY) return;
+  // 其它标签页改了状态：丢弃本页缓存并重新读取，然后通知订阅者。
+  availabilityCache = undefined;
+  prunedView = null;
+  const fresh = loadAvailability();
+  scheduleAvailabilityPruneTimer(fresh);
+  notifyAvailabilityChange();
+}
+
+function detachStorageListenerIfIdle(): void {
+  if (!storageListenerAttached || availabilityListeners.size > 0) return;
+  try {
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("storage", handleStorageEvent);
+    }
+  } catch {
+    // 忽略
+  }
+  storageListenerAttached = false;
+}
+
+/** 订阅远程执行可用性变化（跨标签页通过 storage 事件同步）。 */
 export function subscribeKomariExecAvailability(listener: () => void): () => void {
   availabilityListeners.add(listener);
+  if (!storageListenerAttached) {
+    try {
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("storage", handleStorageEvent);
+        storageListenerAttached = true;
+      }
+    } catch {
+      // 忽略
+    }
+  }
   return () => {
     availabilityListeners.delete(listener);
+    detachStorageListenerIfIdle();
   };
 }
 
@@ -308,7 +348,9 @@ export function clearExecDisabledClients(): void {
 /** 仅测试使用：重置内存缓存与订阅者。 */
 export function __resetKomariExecBlockForTests(): void {
   cancelAvailabilityPruneTimer();
+  detachStorageListenerIfIdle();
   availabilityCache = undefined;
+  prunedView = null;
   availabilityListeners.clear();
 }
 

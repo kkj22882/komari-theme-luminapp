@@ -9,6 +9,7 @@ import {
   isExecOfflineResult,
   KomariExecBlockedError,
   runKomariExecTask,
+  subscribeKomariExecAvailability,
 } from "@/services/komariExec";
 
 beforeEach(() => {
@@ -237,14 +238,21 @@ describe("runKomariExecTask", () => {
     expect(isClientExecDisabled("node-a")).toBe(true);
   });
 
-  it("expires disabled marks after the 6h TTL without a page reload", () => {
+  it("expires disabled marks after the 6h TTL and notifies subscribers", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-29T00:00:00Z"));
+    const listener = vi.fn();
+    const unsubscribe = subscribeKomariExecAvailability(listener);
     applyExecDisabledOutcomes(["node-a"], []);
     expect(isClientExecDisabled("node-a")).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
 
+    // 读取快照不应改写底层缓存：否则到期清理时检测不到差异，不会通知提示条刷新。
+    expect(getKomariExecAvailability().disabledClients).toHaveProperty("node-a");
     vi.advanceTimersByTime(6 * 60 * 60 * 1000 + 100);
     expect(isClientExecDisabled("node-a")).toBe(false);
     expect(getKomariExecAvailability().disabledClients).toEqual({});
+    expect(listener.mock.calls.length).toBeGreaterThanOrEqual(2);
+    unsubscribe();
   });
 });
