@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetKomariExecBlockForTests,
   applyExecDisabledOutcomes,
+  clearExecDisabledClient,
   clearExecDisabledClients,
   getKomariExecAvailability,
   isClientExecDisabled,
@@ -254,5 +255,13 @@ describe("runKomariExecTask", () => {
     expect(getKomariExecAvailability().disabledClients).toEqual({});
     expect(listener.mock.calls.length).toBeGreaterThanOrEqual(2);
     unsubscribe();
+  });
+
+  it("clears one client's disabled mark without touching the others", () => {
+    applyExecDisabledOutcomes(["node-a", "node-b"], []);
+    clearExecDisabledClient("node-a");
+    expect(Object.keys(getKomariExecAvailability().disabledClients)).toEqual(["node-b"]);
+    clearExecDisabledClients();
+    expect(getKomariExecAvailability().disabledClients).toEqual({});
   });
 });

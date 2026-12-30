@@ -338,6 +338,15 @@ export function applyExecDisabledOutcomes(
   commitAvailability({ ...prev, disabledClients: nextDisabled });
 }
 
+/** 手动清除单个节点的“已禁用远程执行”标记（节点恢复后重新纳入探测）。 */
+export function clearExecDisabledClient(uuid: string): void {
+  const prev = getKomariExecAvailability();
+  if (!prev.disabledClients[uuid]) return;
+  const nextDisabled = { ...prev.disabledClients };
+  delete nextDisabled[uuid];
+  commitAvailability({ ...prev, disabledClients: nextDisabled });
+}
+
 /** 手动清除所有“节点禁用远程执行”标记（保留服务端不支持标记）。 */
 export function clearExecDisabledClients(): void {
   const prev = getKomariExecAvailability();

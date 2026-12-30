@@ -1,6 +1,9 @@
 import { AlertTriangle } from "lucide-react";
 import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
-import { clearExecDisabledClients } from "@/services/komariExec";
+import {
+  clearExecDisabledClient,
+  clearExecDisabledClients,
+} from "@/services/komariExec";
 
 /**
  * 远程执行不可用提示条：
@@ -8,9 +11,17 @@ import { clearExecDisabledClients } from "@/services/komariExec";
  * - 节点 agent 返回 “Remote control is disabled.” 时按节点记录并在此汇总。
  * 说明监控/Ping/历史不受影响，并给出各探测的降级路径。
  */
-export function ExecBlockedNotice() {
+export interface ExecBlockedNoticeProps {
+  /** 节点元数据，用于把被禁用节点 uuid 显示为节点名。 */
+  nodes?: readonly { uuid: string; name?: string | null }[];
+}
+
+export function ExecBlockedNotice({ nodes }: ExecBlockedNoticeProps = {}) {
   const availability = useKomariExecAvailability();
-  const disabledCount = Object.keys(availability.disabledClients).length;
+  const disabledUuids = Object.keys(availability.disabledClients);
+  const disabledCount = disabledUuids.length;
+  const nodeName = (uuid: string) =>
+    nodes?.find((node) => node.uuid === uuid)?.name?.trim() || uuid;
   const serverBlocked = availability.serverUnsupported !== null;
   if (!serverBlocked && disabledCount === 0) return null;
 
@@ -37,15 +48,31 @@ export function ExecBlockedNotice() {
         或下方「按节点手动配置」；三网回程可安装 Transit Route Probe 插件与节点助手；去程与 IP
         纯净度暂无替代，可对这些节点忽略其结果。
       </p>
+      {!serverBlocked && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>已标记节点（恢复远程控制后可点节点名重新纳入探测）：</span>
+          {disabledUuids.map((uuid) => (
+            <button
+              key={uuid}
+              type="button"
+              className="theme-manage-button is-compact"
+              title="清除该节点标记，重新纳入自动探测"
+              onClick={() => clearExecDisabledClient(uuid)}
+            >
+              {nodeName(uuid)} ✕
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         {serverBlocked && <span>最近一次原因：{availability.serverUnsupported?.reason}</span>}
-        {!serverBlocked && (
+        {!serverBlocked && disabledCount > 1 && (
           <button
             type="button"
             className="theme-manage-button is-compact"
             onClick={() => clearExecDisabledClients()}
           >
-            我知道了，清除节点标记（手动检测时重新验证）
+            清除全部节点标记
           </button>
         )}
       </div>

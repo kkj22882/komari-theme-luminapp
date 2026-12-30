@@ -2872,7 +2872,7 @@ export function ThemeManage() {
         <AlertEventCenter />
       </div>
 
-      <ExecBlockedNotice />
+      <ExecBlockedNotice nodes={allMeta} />
 
       <ProbeOperationsPanel nodeUuids={allNodeUuids} />
 
