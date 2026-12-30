@@ -9,6 +9,7 @@ import {
 } from "@/hooks/usePublicConfig";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { useKomariExecAvailability } from "@/hooks/useKomariExecAvailability";
+import { useNodeOnlineSummaries } from "@/hooks/useNode";
 import { UNLOCK_TEST_SNAPSHOT_KEY, useUnlockTestSnapshot } from "@/hooks/useUnlockTest";
 import { getAdminClients } from "@/services/api";
 import {
@@ -151,13 +152,22 @@ export function UnlockTestPanel() {
 
   const allClients = useMemo(() => clientsQuery.data ?? [], [clientsQuery.data]);
   const execAvailability = useKomariExecAvailability();
+  const onlineSummaries = useNodeOnlineSummaries();
+  const onlineByUuid = useMemo(
+    () => new Map(onlineSummaries.map((item) => [item.uuid, item.online])),
+    [onlineSummaries],
+  );
   const probeTargetClients = useMemo(
     () =>
       (includeMainland
         ? allClients
         : allClients.filter((client) => getCountryCodeFromRegion(client.region) !== "CN")
-      ).filter((client) => !execAvailability.disabledClients[client.uuid]),
-    [allClients, includeMainland, execAvailability.disabledClients],
+      ).filter(
+        (client) =>
+          !execAvailability.disabledClients[client.uuid] &&
+          onlineByUuid.get(client.uuid) !== false,
+      ),
+    [allClients, includeMainland, execAvailability.disabledClients, onlineByUuid],
   );
 
   // 统计全站融合后的解锁记录（主题存储 > 节点标签 > 外置插件）
